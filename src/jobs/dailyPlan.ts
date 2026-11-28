@@ -103,6 +103,16 @@ export interface DailyPlanInput {
   owner: string
   programs: ProgramSettings
 }
+// Packing-only products confirmed by Dan. Use exact normalized names so an
+// unfamiliar or unmatched CNC product still requires attention.
+const packingOnlyProducts = new Set([
+  'everything you need to fit van racking bundle',
+  'van racking fitting kit brackets and fixing screws',
+])
+function isPackingOnly(title: string): boolean {
+  return packingOnlyProducts.has(title.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim())
+}
+
 export function buildDailyPlan(input: DailyPlanInput, onProgress?: ReportPlanningProgress): SheetWorkspace {
   const { workspace, parts, items, baseSheet, shop, owner, programs } = input
   if (workspace.jobs.some((j) => Object.values(j.sheets).some((s) => s.stage === 'cutting')))
@@ -113,6 +123,8 @@ export function buildDailyPlan(input: DailyPlanInput, onProgress?: ReportPlannin
     warnings: string[] = []
   const orders = input.orders
     .filter((o) => !o.cancelledAt && !o.closedAt)
+    .map((o) => ({ ...o, lineItems: { ...o.lineItems, nodes: o.lineItems.nodes.filter((line) => !isPackingOnly(line.title)) } }))
+    .filter((o) => o.lineItems.nodes.length > 0)
     .sort((a, b) => (Date.parse(a.createdAt ?? '') || Infinity) - (Date.parse(b.createdAt ?? '') || Infinity))
   let staged: Sheet = {
     ...baseSheet,

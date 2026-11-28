@@ -15,6 +15,7 @@ export function DailyPlanPanel({ plan, onOpen }: { plan: DailyPlan; onOpen?: (id
         09:00–17:00 · two machines · {sheetHandlingMinutes} minutes reserved for loading and unloading each sheet. Times
         are program estimates; check stock and workholding before cutting.
       </p>
+      <p>Fitting bundles and brackets-and-screws kits are packed separately and excluded from cutting.</p>
       <h4>Material needed today</h4>
       <p>
         1220 × 1220 mm squares across both machines. One square per scheduled sheet, including partially filled sheets.

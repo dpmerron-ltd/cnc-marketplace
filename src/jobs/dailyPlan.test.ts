@@ -142,6 +142,30 @@ describe('open orders into the daily plan', () => {
     expect(result.jobs.flatMap((j) => j.sheet.instances)).toHaveLength(2)
     expect(result.dailyPlan?.orders.map((o) => o.name)).toEqual(['#2'])
   })
+  it('plans CNC parts in mixed orders while ignoring packing-only bundles and fixing kits', () => {
+    const i = input()
+    i.orders = [order('1048', '2026-11-24T10:00:00Z')]
+    const original = i.orders[0].lineItems.nodes[0]
+    i.orders[0].lineItems.nodes.push(
+      { ...original, id: 'bundle', sku: 'unmatched-bundle', title: 'Everything You Need To Fit Van Racking Bundle' },
+      { ...original, id: 'fixings', sku: null, title: 'Van Racking Fitting Kit – Brackets & Fixing Screws' },
+    )
+    const result = buildDailyPlan(i)
+    expect(result.jobs.flatMap(j => j.sheet.instances)).toHaveLength(2)
+    expect(result.dailyPlan?.orders[0].scheduled).toBe(2)
+    expect(result.dailyPlan?.issues).toEqual([])
+    expect(i.orders[0].lineItems.nodes).toHaveLength(3)
+  })
+  it('omits packing-only orders without hiding unmatched cutting products', () => {
+    const i = input()
+    i.orders[0].lineItems.nodes[0].title = 'Van Racking Fitting Kit - Brackets and Fixing Screws'
+    i.orders[1].lineItems.nodes[0].title = 'Custom rack with brackets'
+    i.orders[1].lineItems.nodes[0].sku = 'unmatched-rack'
+    const result = buildDailyPlan(i)
+    expect(result.dailyPlan?.orders.map(o => o.name)).toEqual(['#1'])
+    expect(result.dailyPlan?.issues).toEqual(['#1: Custom rack with brackets: select an item from your catalogue.'])
+    expect(result.dailyPlan?.cuts).toEqual([])
+  })
   it('reports missing dates, SKU matches and material instead of inventing capacity', () => {
     const i = input()
     i.orders[0].createdAt = undefined
