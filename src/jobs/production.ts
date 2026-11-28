@@ -63,11 +63,11 @@ export function changeSheetStage(job: ProductionJob, index: number, stage: Sheet
   if (sheetNeedsExport(job, index)) throw new Error('Export the latest layout before marking this sheet as cutting or cut.')
   return { ...job, sheets: { ...job.sheets, [index]: { ...job.sheets[index], stage } } }
 }
-export function planWaitingSheets(job: ProductionJob, parts: Part[]): ProductionJob {
+export function planWaitingSheets(job: ProductionJob, parts: Part[], onProgress?: (completed: number, total: number) => void): ProductionJob {
   const closed = new Set(sheetIndices(job.sheet).filter(i => job.sheets[i]?.stage && job.sheets[i].stage !== 'waiting'))
   const waiting = job.sheet.instances.filter(i => !closed.has(i.sheetIndex))
   if (!waiting.length) return job
-  const nested = autoNest(parts, { ...job.sheet, unavailableSheetIndices: [...closed], instances: job.sheet.instances.map(i => closed.has(i.sheetIndex) ? i : { ...i, locked: false }) })
+  const nested = autoNest(parts, { ...job.sheet, unavailableSheetIndices: [...closed], instances: job.sheet.instances.map(i => closed.has(i.sheetIndex) ? i : { ...i, locked: false }) }, onProgress)
   const sheet = numberSheetParts({ ...job.sheet, instances: nested })
   return updateProductionSheet(job, sheet)
 }
@@ -97,7 +97,7 @@ export function removeProductionJob(workspace: SheetWorkspace, id: string): Shee
   return { ...workspace, activeId: active.id, jobs }
 }
 
-export function replanWorkspace(workspace: SheetWorkspace, parts: Part[]): SheetWorkspace {
+export function replanWorkspace(workspace: SheetWorkspace, parts: Part[], onProgress?: (completed: number, total: number) => void): SheetWorkspace {
   const groups = new Map<string, ProductionJob[]>()
   for (const job of workspace.jobs) {
     if (job.archived || !waitingSheetIndices(job).length) continue
@@ -116,7 +116,7 @@ export function replanWorkspace(workspace: SheetWorkspace, parts: Part[]): Sheet
     const retained = target.sheet.instances.filter(i => target.sheets[i.sheetIndex]?.stage && target.sheets[i.sheetIndex].stage !== 'waiting')
     const firstOpen = Array.from({ length: retained.length + 1 }, (_, i) => i).find(i => !target.sheets[i]?.stage || target.sheets[i].stage === 'waiting')!
     const merged = { ...target, sheet: numberSheetParts({ ...target.sheet, instances: [...retained, ...additions.map(i => ({ ...i, sheetIndex: firstOpen }))] }) }
-    replacements.set(target.id, planWaitingSheets(merged, parts))
+    replacements.set(target.id, planWaitingSheets(merged, parts, onProgress))
     for (const job of group.slice(1)) replacements.set(job.id, { ...job, archived: !job.sheet.pendingParts?.length && !job.sheet.instances.some(i => job.sheets[i.sheetIndex]?.stage && job.sheets[i.sheetIndex].stage !== 'waiting'), sheet: { ...job.sheet, instances: job.sheet.instances.filter(i => job.sheets[i.sheetIndex]?.stage && job.sheets[i.sheetIndex].stage !== 'waiting') } })
   }
   const jobs = workspace.jobs.map(job => replacements.get(job.id) ?? job)

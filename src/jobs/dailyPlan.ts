@@ -175,7 +175,10 @@ export function buildDailyPlan(input: DailyPlanInput, onProgress?: ReportPlannin
         throw new Error('Specify material, thickness and finish on every component first.')
       if (staged.instances.length + additions.length > 2000)
         throw new Error('Planning batch exceeds 2,000 new parts; plan the remaining orders after this batch.')
-      const next = allocateMaterials(parts, staged, additions)
+      const next = allocateMaterials(parts, staged, additions, 0, false, (completed, total) => onProgress?.({
+        percent: 45 + 25 * (orderIndex + completed / Math.max(total, 1)) / Math.max(orders.length, 1),
+        message: `Nesting ${order.name}: part ${completed} of ${total}`,
+      }))
       staged = {
         ...next,
         orderImports: [
@@ -225,7 +228,10 @@ export function buildDailyPlan(input: DailyPlanInput, onProgress?: ReportPlannin
   })
   eligible = jobs.filter(job => planningIds.has(job.id))
   if (eligible.length > 1) {
-    const replanned = replanWorkspace({ activeId: eligible[0].id, jobs: eligible }, parts)
+    const replanned = replanWorkspace({ activeId: eligible[0].id, jobs: eligible }, parts, (completed, total) => onProgress?.({
+      percent: 70,
+      message: `Combining waiting sheets: part ${completed} of ${total}`,
+    }))
     jobs = jobs.map((job) => replanned.jobs.find((j) => j.id === job.id) ?? job)
   }
   onProgress?.({ percent: 78, message: 'Estimating sheet cutting times…' })

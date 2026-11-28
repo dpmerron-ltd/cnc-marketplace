@@ -8,7 +8,7 @@ import { autoNest, partFitsSheet } from './nestingEngine'
 import { numberSheetParts } from '../labels/partLabels'
 import { materialSetupKey, requiredMaterial, sheetMaterial, snapshotMaterials, stockKey, stockLabel, type SheetMaterial } from '../models/stockMaterial'
 
-export function allocateMaterials(parts: Part[], sheet: Sheet, additions: PartInstance[], startIndex = 0, matchingOnly = false): Sheet {
+export function allocateMaterials(parts: Part[], sheet: Sheet, additions: PartInstance[], startIndex = 0, matchingOnly = false, onProgress?: (completed: number, total: number) => void): Sheet {
   if (sheet.instances.some(i => !parts.some(p => p.id === i.partId))) throw new Error('Load all existing sheet components before allocating more parts.')
   const next: Sheet = { ...sheet, instances: snapshotMaterials(sheet), pendingParts: [...(sheet.pendingParts ?? [])] }
   const closed = new Set(sheet.unavailableSheetIndices ?? [])
@@ -50,7 +50,7 @@ export function allocateMaterials(parts: Part[], sheet: Sheet, additions: PartIn
   }
   // Existing waiting placements remain fixed while new parts fill their free space.
   const existing = new Map(sheet.instances.map(i => [i.id, i.locked]))
-  const nested = autoNest(parts, { ...next, instances: next.instances.map(i => existing.has(i.id) ? { ...i, locked: true } : i) })
+  const nested = autoNest(parts, { ...next, instances: next.instances.map(i => existing.has(i.id) ? { ...i, locked: true } : i) }, onProgress)
   next.instances = nested.map(i => existing.has(i.id) ? { ...i, locked: existing.get(i.id)! } : i)
   return numberSheetParts(next)
 }

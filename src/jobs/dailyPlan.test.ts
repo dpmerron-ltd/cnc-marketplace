@@ -199,6 +199,7 @@ it('plans new layouts on 1220 mm squares and reports monotonic worker milestones
   expect(progress[0].percent).toBe(45)
   expect(progress.at(-1)?.percent).toBe(97)
   expect(progress.some((p) => p.message.includes('Checking cutting time'))).toBe(true)
+  expect(progress.some((p) => /Nesting #\d+: part \d+ of \d+/.test(p.message))).toBe(true)
 })
 
 it('disables screw marks and enables 1.9x finishing on new and existing waiting work',()=>{
