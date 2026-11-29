@@ -142,7 +142,9 @@ function nestMaterials(parts: Part[], sheet: Sheet, onProgress?: (completed: num
 }
 
 function nestAvailable(parts: Part[], sheet: Sheet, onProgress?: (completed: number, total: number) => void): PartInstance[] {
-  const selection = selectMaterialParts(parts, sheet)
+  // Ordinary nesting only needs geometry. V2 also validates regenerated shared
+  // machining, so its source feeds must match the export settings.
+  const selection = selectMaterialParts(parts, { ...sheet, finishingFeedMultiplier: sheet.nestingMethod === 'v2' ? sheet.finishingFeedMultiplier : undefined })
   if (selection.errors.length) throw new Error(selection.errors.join(' '))
   parts = selection.parts
   if (sheet.nestingMethod === 'v2') return nestShared(parts, sheet, (p, s) => nestAvailable(p, s, onProgress))
@@ -152,7 +154,8 @@ function nestAvailable(parts: Part[], sheet: Sheet, onProgress?: (completed: num
   const instances = sheet.instances.map(instance => ({ ...instance, sharedEdgePartnerId: undefined, sharedEdgeLayoutKey: undefined }))
   const placed: PlacedShape[] = []
   const orientationCache = new Map<Part, ReturnType<typeof orientations>>()
-  const noFitCache = new WeakMap<Point[], WeakMap<Point[], ClipperLib.Path>>()
+  // Limit retained shape-pair geometry as the number of orders grows.
+  const noFitCache = new Map<Point[], WeakMap<Point[], ClipperLib.Path>>()
   const failedFits = new Map<Part, Map<number, { revision: number; orientations: Set<Point[]> }>>()
   function optionsFor(part: Part, current: number) {
     let options = orientationCache.get(part)
@@ -164,14 +167,17 @@ function nestAvailable(parts: Part[], sheet: Sheet, onProgress?: (completed: num
     return [...options].sort((a, b) => Number(b.rotation === current) - Number(a.rotation === current))
   }
   const noFit: NoFit = (obstacle, candidate) => {
-    let entries = noFitCache.get(obstacle.localPoints)
-    if (!entries) { entries = new WeakMap(); noFitCache.set(obstacle.localPoints, entries) }
-    let path = entries.get(candidate)
+    let entries = noFitCache.get(candidate)
+    if (!entries) entries = new WeakMap()
+    noFitCache.delete(candidate)
+    noFitCache.set(candidate, entries)
+    while (noFitCache.size > 8) noFitCache.delete(noFitCache.keys().next().value!)
+    let path = entries.get(obstacle.localPoints)
     if (!path) {
       // Shape-pair geometry is translation invariant; calculate once, not for every copy.
       const expanded = fromPath(expandedFootprint(obstacle.localPoints, sheet.spacing + 0.002))
       path = toPath(convexSum(expanded, candidate.map(p => ({ x: -p.x, y: -p.y }))))
-      entries.set(candidate, path)
+      entries.set(obstacle.localPoints, path)
     }
     const [origin] = toPath([obstacle.origin])
     return path.map(p => ({ X: p.X + origin.X, Y: p.Y + origin.Y }))

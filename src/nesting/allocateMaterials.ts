@@ -43,7 +43,7 @@ export function allocateMaterials(parts: Part[], sheet: Sheet, additions: PartIn
       setup = original ?? { stockMaterial: stock, materialProfile: profile, material: stock ? `${stock.type} · ${stock.finish}` : preferred.material }
     }
     const placed = { ...addition, sheetIndex: index!, materialSetup: setup }
-    const selection = selectMaterialParts(parts, { ...next, ...setup, instances: [placed] })
+    const selection = selectMaterialParts(parts, { ...next, ...setup, finishingFeedMultiplier: undefined, instances: [placed] })
     if (selection.errors.length) throw new Error(selection.errors.join(' '))
     if (!partFitsSheet(selection.parts.find(p => p.id === part.id)!, next)) throw new Error(`${part.name} does not fit the sheet. No parts were added.`)
     next.instances.push(placed)

@@ -1,3 +1,4 @@
+import { memoryBoundPart } from '../gcode/planningMemory'
 import type { Part } from '../models/Part'
 import { simulateGCode } from '../gcode/simulator'
 import { createPartFromGCode } from '../gcode/importPart'
@@ -35,7 +36,7 @@ export function withFastFinishing(part: Part, multiplier: number, _profileId?: s
   }).join('\n')
   const next=`(Finishing feed ${feed} mm/min / ${multiplier} x cutting feed)\n${code}`
   const generated=createPartFromGCode(part.originalFilename,next,part.dxf,part.itemId)
-  const result={...part,...generated,id:part.id,name:part.name,sku:part.sku,ownerId:part.ownerId,dateImported:part.dateImported,cutSide:part.cutSide,stockMaterial:part.stockMaterial,metadata:{...part.metadata,warnings:[...part.metadata.warnings,...(!changed?[`${part.name}: no level finishing moves; original feeds retained.`]:[])]}}
+  const result=memoryBoundPart({...part,...generated,id:part.id,name:part.name,sku:part.sku,ownerId:part.ownerId,dateImported:part.dateImported,cutSide:part.cutSide,stockMaterial:part.stockMaterial,metadata:{...part.metadata,warnings:[...part.metadata.warnings,...(!changed?[`${part.name}: no level finishing moves; original feeds retained.`]:[])]}})
   let entries=cache.get(part);if(!entries){entries=new Map();cache.set(part,entries)}
   entries.set(multiplier,result);applied.set(result,multiplier)
   return result

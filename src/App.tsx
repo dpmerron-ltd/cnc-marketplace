@@ -1,3 +1,4 @@
+import type { PlanningPart } from './jobs/dailyPlanTransport'
 import { copyPartIdentities } from './labels/copyPartIdentities'
 import { shareDailyPlan, syncPacking } from './storage/telegramStore'
 import { loadExportProfiles, type ExportProfile } from './storage/exportProfilesStore'
@@ -70,6 +71,7 @@ import {
   deleteRemoteSheetHistory,
   loadRemoteProject,
   loadRemoteItemComponents,
+  loadPlanningItemComponents,
   loadRemoteItemImage,
   saveRemoteComponent,
   saveRemoteCutSide,
@@ -1265,18 +1267,25 @@ function App() {
     const catalogue = orderSheetInputs.current.items
     const { shop, orders } = await loadOpenOrders(owner, signal, onProgress)
     const required = new Set(orders.flatMap(order => Object.values(matchDailyOrderItems(order, catalogue, owner))).filter(Boolean))
-    let loaded = 0
-    onProgress({ percent: 20, message: `Loading cutting components for ${required.size} items…` })
-    for (const id of required) {
-      signal.throwIfAborted(); await ensureItemComponents(id)
-      onProgress({ percent: 20 + 15 * ++loaded / required.size, message: `Loaded components for ${loaded} of ${required.size} items` })
+    const existingIds = new Set(before.jobs.filter(job => !job.archived).flatMap(job => [...job.sheet.instances, ...(job.sheet.pendingParts ?? [])].map(instance => instance.partId)))
+    for (const part of [...orderSheetInputs.current.componentIndex, ...orderSheetInputs.current.parts]) {
+      if (existingIds.has(part.id) && part.itemId) required.add(part.itemId)
     }
-    onProgress({ percent: 35, message: 'Loading existing cutting jobs…' })
-    await loadJobParts(before.jobs.filter(job => !job.archived), (completed, total) => onProgress({ percent: 35 + 10 * completed / Math.max(total, 1), message: `Loaded existing components for ${completed} of ${total} items` }))
+    const planningParts: PlanningPart[] = []
+    let loaded = 0
+    for (const id of required) {
+      signal.throwIfAborted()
+      const item = catalogue.find(item => item.id === id)
+      if (!item) throw new Error('A required catalogue item is unavailable. Refresh before planning.')
+      onProgress({ percent: 20 + 25 * loaded / Math.max(required.size, 1), message: `Loading planning data ${loaded + 1} of ${required.size}: ${item.name}` })
+      planningParts.push(...await loadPlanningItemComponents(item, owner, signal))
+      loaded++
+    }
+    if ([...existingIds].some(id => !planningParts.some(part => part.id === id))) throw new Error('Some original components are unavailable. Restore them before changing the plan.')
     onProgress({ percent: 45, message: 'Preparing material layouts…' })
     signal.throwIfAborted()
     if (workspaceRef.current !== before || accountRef.current !== owner || componentEpoch.current !== epoch || orderSheetInputs.current.items !== catalogue) throw new Error('The account, catalogue or cutting jobs changed. Plan again.')
-    const result = await planDay({ workspace: before, parts: orderSheetInputs.current.parts, items: catalogue, baseSheet: { ...defaultSheet, ...sheet, instances: [] }, orders, shop, owner, programs }, signal, onProgress)
+    const result = await planDay({ workspace: before, parts: planningParts, items: catalogue, baseSheet: { ...defaultSheet, ...sheet, instances: [] }, orders, shop, owner, programs }, signal, onProgress)
     signal.throwIfAborted()
     dailyPlanBaseline.current = { workspace: before, owner, epoch, items: catalogue, programs }
     return result

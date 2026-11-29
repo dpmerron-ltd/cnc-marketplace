@@ -1,8 +1,9 @@
+import { packDailyPlan, type DailyPlanPayload } from './dailyPlanTransport'
 import type { ReportPlanningProgress } from './planningProgress'
 import type { DailyPlanInput } from './dailyPlan'
 import type { SheetWorkspace } from './production'
 export function planDay(
-  input: DailyPlanInput,
+  input: DailyPlanInput | DailyPlanPayload,
   signal: AbortSignal,
   onProgress?: ReportPlanningProgress
 ): Promise<SheetWorkspace> {
@@ -48,10 +49,15 @@ export function planDay(
       else if (event.data.workspace) resolve(event.data.workspace)
       else reject(new Error('Planning returned no result. No changes were saved.'))
     }
-    worker.onerror = () => {
+    worker.onerror = (event) => {
       finish()
-      reject(new Error('Planning failed. No changes were saved.'))
+      reject(new Error(`Planning worker stopped at: ${lastProgress}.${event.message ? ` ${event.message}` : ''} No changes were saved.`))
     }
-    worker.postMessage(input)
+    worker.onmessageerror = () => {
+      finish()
+      reject(new Error(`Planning returned unreadable data at: ${lastProgress}. No changes were saved.`))
+    }
+    try { worker.postMessage(packDailyPlan(input)) }
+    catch (error) { finish(); reject(error) }
   })
 }

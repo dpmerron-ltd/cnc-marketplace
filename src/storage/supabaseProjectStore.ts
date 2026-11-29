@@ -1,3 +1,5 @@
+import type { PlanningPart } from '../jobs/dailyPlanTransport'
+import { isFiniteBounds, type Bounds } from '../models/geometry'
 import { stockMaterialSchema, type StockMaterial } from '../models/stockMaterial'
 import { createPartFromGCode } from '../gcode/importPart'
 import type { MarketplaceItem } from '../models/Item'
@@ -301,6 +303,30 @@ export async function loadRemoteItemComponents(item: MarketplaceItem, expectedUs
     parts.push({ ...part, id: row.id, ownerId: row.owner_id, sku: row.sku ?? fallbackComponentSku(row.id, item.sku), name: row.name, dateImported: row.date_imported, cutSide: row.cut_side ?? 'either', stockMaterial: row.stock_material ?? undefined, defaultStockMaterial: item.defaultMaterial })
   }
   return parts
+}
+
+/** Daily planning uses persisted machining bounds and source NC, not editor
+ * previews. Small sequential pages bound peak JSON response memory. */
+export async function loadPlanningItemComponents(item: MarketplaceItem, owner: string, signal: AbortSignal): Promise<PlanningPart[]> {
+  if (!supabase || await getUserId() !== owner) throw new Error('Your account changed. Please reload.')
+  const client = supabase
+  type Row = ComponentRow & { width: number; height: number; bounding_box: Bounds; original_bounds: Bounds; metadata: Part['metadata'] }
+  const rows = await readLibraryPages<Row>((from, to) => client.from('cnc_components')
+    .select('id,owner_id,item_id,sku,name,original_filename,gcode,dxf,date_imported,material_variants,cut_side,stock_material,width,height,bounding_box,original_bounds,metadata')
+    .eq('item_id', item.id).order('date_imported').order('id').range(from, to).abortSignal(signal), 'planning components', undefined, 5, 1)
+  signal.throwIfAborted()
+  if (await getUserId() !== owner) throw new Error('Your account changed. Please reload.')
+  return rows.map(row => {
+    if (row.item_id !== item.id || !isFiniteBounds(row.bounding_box) || !isFiniteBounds(row.original_bounds) || !Number.isFinite(row.width) || !Number.isFinite(row.height) || !row.gcode || !row.metadata) throw new Error(`${row.name}: saved geometry is invalid. Regenerate this component before planning.`)
+    const variants = row.material_variants == null ? undefined : materialVariantsSchema.parse(row.material_variants)
+    return { id: row.id, itemId: item.id, ownerId: row.owner_id, name: row.name, sku: row.sku ?? fallbackComponentSku(row.id, item.sku),
+      originalFilename: row.original_filename, gcode: row.gcode, dxf: row.dxf ?? undefined, dateImported: row.date_imported,
+      width: row.width, height: row.height, boundingBox: row.bounding_box, originalBounds: row.original_bounds,
+      originalOffset: { x: row.original_bounds.minX, y: row.original_bounds.minY },
+      cutSide: row.cut_side ?? 'either', stockMaterial: row.stock_material ?? undefined, defaultStockMaterial: item.defaultMaterial,
+      metadata: { ...row.metadata, materialVariants: variants },
+    }
+  })
 }
 
 // Snapshots are per login; only changed metadata is written. Sheet autosaves

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { newWorkspace } from '../jobs/production'
 import type { Sheet } from '../models/Sheet'
-import { loadRemoteItemImage, loadRemoteItemComponents, loadRemoteProject, saveRemoteComponent, saveRemoteCutSide, saveRemoteMaterials, saveRemoteItemImage, saveRemoteProject, saveRemoteSheetHistory } from './supabaseProjectStore'
+import { loadPlanningItemComponents, loadRemoteItemImage, loadRemoteItemComponents, loadRemoteProject, saveRemoteComponent, saveRemoteCutSide, saveRemoteMaterials, saveRemoteItemImage, saveRemoteProject, saveRemoteSheetHistory } from './supabaseProjectStore'
 import { natural, hex } from '../test/materialFixtures'
 import { testParts } from '../test/jobFixtures'
 import { testImage } from '../test/imageFixture'
@@ -35,6 +35,7 @@ vi.mock('./supabaseClient', () => ({
         eq: (key: string, value: string) => { query.filters.push([key, value]); return builder },
         in: (key: string, values: string[]) => { query.included = [key, values]; return builder },
         order: () => builder,
+        abortSignal: () => builder,
         range: (from: number, to: number) => { query.range = [from, to]; return builder },
         maybeSingle: () => builder,
         single: () => { single = true; return builder },
@@ -58,6 +59,23 @@ const sheet: Sheet = { name: '', width: 100, height: 100, spacing: 10, borderSpa
 
 describe('cloud account boundaries', () => {
   beforeEach(async () => { localStorage.clear(); mock.queries = []; mock.userId = 'alice'; mock.conflict = false; mock.error = null; mock.rows = []; mock.components = []; mock.project = null; mock.history = []; mock.failOffset = undefined; mock.failImageOffset = undefined; await loadRemoteProject('alice'); mock.queries = [] })
+
+  it('loads planning source data in bounded pages without parsing editor previews', async () => {
+    const source = testParts[0]
+    mock.components = Array.from({ length: 11 }, (_, i) => ({ id: `part-${i}`, owner_id: 'bob', item_id: 'item', name: 'Part', sku: 'PART',
+      original_filename: source.originalFilename, gcode: source.gcode, width: source.width, height: source.height,
+      bounding_box: source.boundingBox, original_bounds: source.originalBounds, metadata: source.metadata,
+    }))
+    const item = { id: 'item', ownerId: 'bob', name: 'Item', sku: 'ITEM', description: '', createdAt: '', updatedAt: '' }
+    const loaded = await loadPlanningItemComponents(item, 'alice', new AbortController().signal)
+    expect(loaded).toHaveLength(11)
+    expect(loaded[0].gcode).toBe(source.gcode)
+    expect(loaded[0].originalBounds).toEqual(source.originalBounds)
+    expect(loaded[0]).not.toHaveProperty('parsed')
+    expect(loaded[0]).not.toHaveProperty('toolpathPreview')
+    expect(mock.queries.map(q => q.range)).toEqual([[0,4],[5,9],[10,14]])
+    await expect(loadPlanningItemComponents(item, 'bob', new AbortController().signal)).rejects.toThrow('account changed')
+  })
 
   it('loads cutting sides in the lightweight index and full programs and uses a conflict-checked versioned save', async () => {
     mock.rows = [{ id: 'faces', owner_id: 'bob', name: 'Faces', sku: 'FACES' }]
