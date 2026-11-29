@@ -66,6 +66,60 @@ describe('export saves a machine snapshot before downloading', () => {
       if (path.startsWith('Dan/')) expect(strFromU8(data)).toContain('S18000 M03')
     }
   })
+  it('recovers from an oversized batch by saving and downloading one sheet with its original identities', async () => {
+    const remote = await mock.load()
+    remote.sheet.instances.push({ ...remote.sheet.instances[0], id: 'second', partId: testParts[1].id, sheetIndex: 1 })
+    mock.load.mockResolvedValue(remote)
+    mock.profiles.mockResolvedValue([
+      { key: 'andy', label: 'Andy', isCurrent: false, programs: { ...defaultProgramSettings, spindleStartGcode: 'S16000 M03' } },
+      { key: 'dan', label: 'Dan', isCurrent: true, programs: defaultProgramSettings },
+    ])
+    mock.saveRun.mockRejectedValueOnce(new Error('Export exceeds 128 MiB. Export fewer sheets at a time.'))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sheet' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Sheets' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export G-code' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('128 MiB')
+    const batch = mock.saveRun.mock.calls[0][2]
+    fireEvent.click(screen.getByRole('button', { name: 'Download Dan sheet 2' }))
+    await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(1))
+    const [id, owner, saved] = mock.saveRun.mock.calls[1]
+    expect(owner).toBe('alice')
+    expect(saved.files).toEqual([batch.files[1]])
+    expect(saved.map.parts).toEqual(batch.map.parts.filter((part: {sheetIndex: number}) => part.sheetIndex === 1))
+    expect(saved.labels).toHaveLength(1)
+    expect(saved.labels[0].partNumber).toBe(batch.labels[1].partNumber)
+    expect(saved.labels[0].sheetNumber).toBe(2)
+    expect(saved.machineVariants.every((profile: {files: unknown[]}) => profile.files.length === 1)).toBe(true)
+    expect(mock.download.mock.calls[0][0]).toMatch(/^Dan-.*sheet-2/)
+    expect(mock.download.mock.calls[0][1]).toBe(batch.machineVariants[1].files[1].gcode)
+    expect(mock.archive).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Download Andy sheet 2' }))
+    await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(2))
+    expect(mock.saveRun.mock.calls[2][0]).toBe(id)
+    expect(mock.download.mock.calls[1][0]).toMatch(/^Andy-.*sheet-2/)
+    expect(mock.download.mock.calls[1][1]).toBe(batch.machineVariants[0].files[1].gcode)
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cutting Jobs' }))
+    expect(await screen.findByText('Waiting · needs export')).toBeInTheDocument()
+    expect(screen.getByText('Waiting · ready')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Start cutting' }).filter(button => !(button as HTMLButtonElement).disabled)).toHaveLength(1)
+  })
+
+  it('retries an individual sheet under the same ID without downloading on save failure', async () => {
+    mock.saveRun.mockRejectedValueOnce(new Error('Offline'))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sheet' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Sheets' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Download sheet 1' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Offline')
+    expect(mock.download).not.toHaveBeenCalled()
+    const first = mock.saveRun.mock.calls[0]
+    fireEvent.click(screen.getByRole('button', { name: 'Download sheet 1' }))
+    await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(1))
+    expect(mock.saveRun.mock.calls[1]).toEqual(first)
+  })
+
   it('blocks sheet export when paired profiles cannot be loaded', async () => {
     mock.profiles.mockRejectedValue(new Error('Both machine profiles are required'))
     render(<App />)
