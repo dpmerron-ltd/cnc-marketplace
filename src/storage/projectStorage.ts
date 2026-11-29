@@ -45,5 +45,6 @@ export function downloadText(filename: string, text: string, type = 'text/plain'
   document.body.append(anchor)
   anchor.click()
   anchor.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  // Safari may consume the blob after the click handler returns.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { unzipSync, strFromU8 } from 'fflate'
@@ -23,6 +23,7 @@ vi.mock('./storage/projectStorage', async original => ({ ...await original<typeo
 
 describe('export saves a machine snapshot before downloading', () => {
   beforeEach(() => {
+    configure({ asyncUtilTimeout: 5000 })
     mock.profiles.mockReset().mockResolvedValue([]); mock.archive.mockReset()
     localStorage.clear(); window.history.replaceState({}, '', '/')
     mock.recuts.mockReset().mockResolvedValue([]); mock.completeRecuts.mockReset().mockResolvedValue(undefined)
@@ -32,7 +33,7 @@ describe('export saves a machine snapshot before downloading', () => {
       gcodeSettings: { ...defaultProgramSettings, safeZ: 20 }, instances: [{ id: 'copy', partId: testParts[0].id, sheetIndex: 0, x: 10, y: 10, rotation: 0, locked: false }],
     } })
   })
-  afterEach(cleanup)
+  afterEach(() => { cleanup(); configure({ asyncUtilTimeout: 1000 }) })
   it('saves both independent profiles once and downloads both folders only after a successful retry', async () => {
     const remote = await mock.load()
     remote.sheet.instances.push({ ...remote.sheet.instances[0], id: 'second', sheetIndex: 1 })
@@ -149,7 +150,7 @@ describe('export saves a machine snapshot before downloading', () => {
     expect(mock.download.mock.calls[4][0]).toMatch(/^Andy-.*sheet-3/)
     expect(mock.download.mock.calls[5][0]).toMatch(/^Dan-.*sheet-3/)
     await screen.findByText('All sheets downloaded individually and saved to Cutting Jobs, waiting to cut.')
-  })
+  }, 15_000)
 
   it('blocks sheet export when paired profiles cannot be loaded', async () => {
     mock.profiles.mockRejectedValue(new Error('Both machine profiles are required'))

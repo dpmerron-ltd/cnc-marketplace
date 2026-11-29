@@ -1,3 +1,4 @@
+import { downloadFilesSequentially } from './storage/downloadQueue'
 import type { PlanningPart } from './jobs/dailyPlanTransport'
 import { copyPartIdentities } from './labels/copyPartIdentities'
 import { shareDailyPlan, syncPacking } from './storage/telegramStore'
@@ -1722,8 +1723,8 @@ function App() {
         if (archive) downloadMachineArchive(archive, exportToConfirm.summary.sheetName)
         else {
           const profiles = allSheets ? exportToConfirm.machineVariants : exportToConfirm.machineVariants?.filter(profile => profile.key === profileKey)
-          if (profiles?.length) for (const profile of profiles) for (const file of profile.files) downloadText(`${profile.label}-${file.filename}`, file.gcode, 'application/x-gcode')
-          else for (const file of exportToConfirm.files) downloadText(file.filename, file.gcode, 'application/x-gcode')
+          const downloads = profiles?.length ? profiles.flatMap(profile => profile.files.map(file => ({ ...file, filename: `${profile.label}-${file.filename}` }))) : exportToConfirm.files
+          if (!await downloadFilesSequentially(downloads, () => accountRef.current === ownerId, filename => setExportProgress(`Downloading ${filename}…`))) return
         }
         if (individual) setPendingExport(current => current?.id === pendingExport.id ? { ...current, savedSheetIndices: [...new Set([...current.savedSheetIndices, sheetIndex])], downloadedSheetIndices: allSheets ? [...new Set([...current.downloadedSheetIndices, sheetIndex])] : current.downloadedSheetIndices } : current)
         else setPendingExport(undefined)
