@@ -1,3 +1,4 @@
+import type { MachineProfileKey } from './machineCutting'
 import type { Point } from '../models/geometry'
 import type { GCodeSimulation } from '../gcode/simulator'
 import type { ProgramSettings } from '../gcode/programSettings'
@@ -24,6 +25,7 @@ export interface CamFeature {
 export interface CamDrawing { features: CamFeature[]; warnings: string[]; errors: string[]; units: 'mm' | 'inches' | 'unknown' }
 export interface OperationOverride { kind?: OperationKind; depthMm?: number; tabs?: number; cornerOvercuts?: boolean }
 export interface CamSettings {
+  machineProfile?: MachineProfileKey
   finishingFeedMultiplier?: number
   skipFinishingPass?: boolean
   efficiencyTest?: boolean

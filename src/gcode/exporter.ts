@@ -1,3 +1,4 @@
+import { andyFast12Description, usesAndyFast12 } from '../cam/machineCutting'
 import { planSharedCuts } from '../nesting/sharedCuts'
 import { physicalSheet, stockErrors, stockLabel } from '../models/stockMaterial'
 import type { Part } from '../models/Part'
@@ -257,7 +258,7 @@ export function exportCombinedGCode(parts: Part[], sheet: Sheet, programs?: Prog
     if (selection.errors.length) return { gcode: '', errors: selection.errors, warnings: [] }
     const selectedParts = selection.parts
     output.push(`(Stock: ${commentText(current.stockMaterial ? stockLabel(current.stockMaterial) : current.material ?? 'Not specified')})`)
-    if (current.materialProfile) output.push(`(Cutting preset: ${commentText(materialProfiles.find(p => p.id === current.materialProfile)!.label)})`)
+    if (current.materialProfile) output.push(`(Cutting preset: ${commentText(usesAndyFast12(current.machineProfile, current.materialProfile) ? andyFast12Description : materialProfiles.find(p => p.id === current.materialProfile)!.label)})`)
     if (sheetIndex !== usedSheetIndices[0]) {
       output.push('')
       output.push(`(Load physical sheet ${sheetIndex + 1}: ${cutSideLabel(sheetCutSide(parts, sheet, sheetIndex))}; align material to X0 Y0, then resume)`)
@@ -324,7 +325,7 @@ export function exportPhysicalSheetGCodes(parts: Part[], sheet: Sheet, programs?
     output.push(`(Physical sheet: ${sheetIndex + 1} of ${sheetCount})`)
     output.push(`(Load material: ${cutSideLabel(sheetCutSide(parts, sheet, sheetIndex))})`)
     output.push(`(Sheet size: ${formatNumber(sheet.width)} x ${formatNumber(sheet.height)} mm)`)
-    if (current.materialProfile) output.push(`(Cutting preset: ${commentText(materialProfiles.find(profile => profile.id === current.materialProfile)!.label)})`)
+    if (current.materialProfile) output.push(`(Cutting preset: ${commentText(usesAndyFast12(current.machineProfile, current.materialProfile) ? andyFast12Description : materialProfiles.find(profile => profile.id === current.materialProfile)!.label)})`)
     append(output, (programs ? startProgramLines(programs, safeZ) : sheet.gcodeSettings.startGcode.split('\n').filter(Boolean)))
     const reachCheck = reachCheckLines(selectedParts, current, sheetIndex)
     append(output, reachCheck.lines)

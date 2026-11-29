@@ -1,3 +1,4 @@
+vi.mock('./storage/exportProfilesStore', () => ({ loadExportProfiles: async () => [] }))
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -513,7 +514,7 @@ describe('account switching', () => {
       fireEvent.pointerDown(container.querySelector('.part-outline')!)
       expect(screen.getByRole('checkbox', { name: 'Locked' })).toBeChecked()
       fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
-      expect(screen.getByRole('heading', { name: 'Combined G-code Preview' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Combined G-code Preview' })).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete all parts from Sheet 2' }))
       expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Delete all 2 parts from Sheet 2?'))

@@ -1,3 +1,4 @@
+import { andyFast12Preset, usesAndyFast12 } from '../cam/machineCutting'
 import { machiningSignature, noFinishingMarker } from '../cam/withoutFinishing'
 import { recordedOperations } from '../cam/sourceOperations'
 import { edgeLayouts, layoutFeatures, rectanglePairAnchors, sourceSlotWidth } from './sharedGeometry'
@@ -34,7 +35,7 @@ const sources = new WeakMap<Part, Map<string, SharedSource | null>>()
 // Missing DXFs, edited NC, old cutters and unknown overrides retain V1 cuts.
 export function sharedSource(part: Part, sheet: Sheet): SharedSource | undefined {
   const id = sheet.materialProfile ?? part.metadata.materialVariants?.primaryProfile
-  const key = JSON.stringify([id, sheet.gcodeSettings, sheet.finishingFeedMultiplier, part.gcode.includes(noFinishingMarker)])
+  const key = JSON.stringify([id, sheet.machineProfile, sheet.gcodeSettings, sheet.finishingFeedMultiplier, part.gcode.includes(noFinishingMarker)])
   let cache = sources.get(part)
   if (!cache) { cache = new Map(); sources.set(part, cache) }
   if (cache.has(key)) return cache.get(key) ?? undefined
@@ -48,7 +49,7 @@ export function sharedSource(part: Part, sheet: Sheet): SharedSource | undefined
     const drawing = readDxf(part.dxf, 'mm')
     if (drawing.errors.length || drawing.features.length > 100) return
     const provenance = part.metadata as typeof part.metadata & { rackingRegeneration?: { sourceLayerOverrides?: Record<string, OperationOverride> } }
-    const settings: CamSettings = { finishingFeedMultiplier: sheet.finishingFeedMultiplier, skipFinishingPass: part.gcode.includes(noFinishingMarker), efficiencyTest: 'efficiencyTest' in profile, thickness: profile.thickness, profilePasses: [12, 13, 14].includes(profile.thickness) ? profile.profilePasses : undefined, drillDepthMm: profile.drillDepthMm, rampProfile: profile.rampProfile, units: 'mm', operations: provenance.rackingRegeneration?.sourceLayerOverrides ?? {}, programs: sheet.gcodeSettings }
+    const settings: CamSettings = { machineProfile: sheet.machineProfile, finishingFeedMultiplier: sheet.finishingFeedMultiplier, skipFinishingPass: part.gcode.includes(noFinishingMarker), efficiencyTest: 'efficiencyTest' in profile, thickness: profile.thickness, profilePasses: [12, 13, 14].includes(profile.thickness) ? profile.profilePasses : undefined, drillDepthMm: profile.drillDepthMm, rampProfile: profile.rampProfile, units: 'mm', operations: provenance.rackingRegeneration?.sourceLayerOverrides ?? {}, programs: sheet.gcodeSettings }
     let features = drawing.features.map(f => ({ ...f, ...settings.operations[f.id] })).filter(f => f.kind !== 'ignore')
     const outer = features.filter(f => f.kind === 'outside')
     if (outer.length !== 1 || outer[0].circle || !outer[0].closed) return
@@ -107,6 +108,7 @@ export function generatePair(a: SharedSource, b: SharedSource, key?: string): Pa
   const cacheKey = layout?.key ?? 'rectangle'
   const cached = pairCache.get(a)?.get(b)?.get(cacheKey)
   if (cached) return cached
+  if (a.settings.machineProfile !== b.settings.machineProfile) throw new Error('Shared edges need matching machine profiles.')
   if (a.profile.id !== b.profile.id) throw new Error('Shared edges need matching lengths and cutting presets.')
   const offsetB = a.width + sharedSlotWidth, width = offsetB + b.width, height = a.height
   const anchors = layout?.anchors ?? rectanglePairAnchors(a, b)
@@ -121,8 +123,9 @@ export function generatePair(a: SharedSource, b: SharedSource, key?: string): Pa
   if (result.errors.length) throw new Error(result.errors.join(' '))
   const outer = result.operations.find(o => o.featureId === 'shared-outer')!
   if (outer.tabs.length !== 6) throw new Error('A shared pair needs three retained tabs per part.')
-  const { depth, passes } = materialPreset(a.settings.thickness, a.settings.profilePasses, a.settings.drillDepthMm, a.settings.rampProfile)
-  const ramp = rampPreset(a.settings.rampProfile), feed = cutFeedPreset(a.profile.id)
+  const { depth, passes } = materialPreset(a.settings.thickness, a.settings.profilePasses, a.settings.drillDepthMm, a.settings.rampProfile, a.settings.machineProfile)
+  const machinePreset = usesAndyFast12(a.settings.machineProfile, a.profile.id) ? andyFast12Preset : undefined
+  const ramp = machinePreset ?? rampPreset(a.settings.rampProfile), feed = machinePreset?.cutFeed ?? cutFeedPreset(a.profile.id)
   const x = result.shift.x + (layout?.slot[0].x ?? a.width + sharedSlotWidth / 2)
   const bottom = result.shift.y + (layout?.slot[0].y ?? 0) - pad, top = result.shift.y + (layout?.slot[1].y ?? height) + pad
   const shared: [Point, Point] = [{ x, y: bottom }, { x, y: top }]
@@ -146,8 +149,8 @@ export function generatePair(a: SharedSource, b: SharedSource, key?: string): Pa
   // Each face gets its own 0.3 mm full-depth finish, with no duplicate spring pass.
   if (!a.settings.skipFinishingPass) for (const [face, finishX] of [['left', x - finishingAllowanceMm], ['right', x + finishingAllowanceMm]] as const) {
     lines.push(`(Shared edge finishing ${face}: ${n(finishingAllowanceMm)} mm allowance / full depth ${depth} mm)`)
-    move(start, depth, (a.settings.finishingFeedMultiplier ? cutFeedPreset(a.profile.id) * a.settings.finishingFeedMultiplier : finishingFeedPreset(a.profile.id)), finishX)
-    move(end, depth, (a.settings.finishingFeedMultiplier ? cutFeedPreset(a.profile.id) * a.settings.finishingFeedMultiplier : finishingFeedPreset(a.profile.id)), finishX)
+    move(start, depth, (machinePreset?.finishingFeed ?? (a.settings.finishingFeedMultiplier ? cutFeedPreset(a.profile.id) * a.settings.finishingFeedMultiplier : finishingFeedPreset(a.profile.id))), finishX)
+    move(end, depth, (machinePreset?.finishingFeed ?? (a.settings.finishingFeedMultiplier ? cutFeedPreset(a.profile.id) * a.settings.finishingFeedMultiplier : finishingFeedPreset(a.profile.id))), finishX)
     ;[start, end] = [end, start]
   }
   lines.push('G00 Z20', '(End shared edge)')

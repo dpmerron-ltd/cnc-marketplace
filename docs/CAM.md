@@ -170,3 +170,9 @@ constraint directly instead of returning an invalid layout.
 ### FAST 12 mm: two 6.2 mm passes
 
 The `12-2pass-2mm-depth12p4` preset now ramps at **20 mm/s (F1200), up to 5 degrees**, including entries and tab re-entries. Its selector remains 12 mm stock, two passes, 2 mm drills, with `rampProfile` omitted to preserve its distinct 12.4 mm final depth. Cutting feed remains F3000, finishing F6000, with the shared 6 mm cutter, tabs, Z20 clearance and drilling unchanged. Existing saved component variants and exports must be regenerated to adopt the changed ramp geometry; a new label does not update old coordinates.
+
+### Andy machine exports: FAST 12 mm
+
+Both FAST 12 mm catalogue selections resolve to Andy's machine preset when exporting the Andy folder, an individual Andy file, or a combined job/preview from Andy's account. Contours cut at 3.15, 6.3, 9.45 and 12.6 mm, with F1500 cutting and finishing, F1200 ramps at 5 degrees, and the shared 6 mm cutter. This overrides a faster finishing multiplier. Drilling stays at 2 mm; the selected finishing on/off option, tabs and saved machine startup/spindle/footer programs are preserved. Andy's manually controlled router remains manual; use the tested 18,000 rpm setting.
+
+The exporter reproduces the original saved machining before regenerating from its DXF. Missing DXF, different cutters and unreproducible edited programs block the export. Known historical FAST ramp/finishing settings are supported. New V1 and shared-edge V2 exports use the same override, including shared slots and tab re-entry. Dan's programs, other cutting profiles and previously saved exports are unchanged. Re-export a sheet to obtain Andy's updated NC; redownloading an existing saved export preserves its original coordinates.

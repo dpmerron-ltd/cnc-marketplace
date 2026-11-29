@@ -1,3 +1,4 @@
+import { andyFast12Preset, andyFast12Description, usesAndyFast12, type MachineProfileKey } from './machineCutting'
 import type { Point } from '../models/geometry'
 import { simulateGCode } from '../gcode/simulator'
 import { calculateMachiningBounds } from '../gcode/bounds'
@@ -16,7 +17,8 @@ const toolRadius = camPreset.diameter / 2
 const n = (value: number) => Number(value.toFixed(4)).toString()
 const xy = (p: Point) => `X${n(p.x)} Y${n(p.y)}`
 const comment = (value: string) => value.replace(/[^a-zA-Z0-9 _.,:/-]/g, '_').slice(0, 120)
-export const materialPreset = (thickness: CamSettings['thickness'], profilePasses: CamSettings['profilePasses'] = 1, drillDepthMm?: CamSettings['drillDepthMm'], rampProfile?: CamSettings['rampProfile']) => {
+export const materialPreset = (thickness: CamSettings['thickness'], profilePasses: CamSettings['profilePasses'] = 1, drillDepthMm?: CamSettings['drillDepthMm'], rampProfile?: CamSettings['rampProfile'], machineProfile?: MachineProfileKey) => {
+  if (usesAndyFast12(machineProfile, materialProfileId(thickness, profilePasses, drillDepthMm, rampProfile))) return { depth: andyFast12Preset.depth, passes: [...andyFast12Preset.passes], drill: andyFast12Preset.drill }
   if (materialProfileId(thickness, profilePasses, drillDepthMm, rampProfile) === '13-4pass-2mm-ramp10-5deg') return { depth: 13.4, passes: [3.35, 6.7, 10.05, 13.4], drill: 2 }
   if (materialProfileId(thickness, profilePasses, drillDepthMm, rampProfile) === '14-4pass-2mm-ramp10-5deg') return { depth: 14.4, passes: [3.6, 7.2, 10.8, 14.4], drill: 2 }
   if (materialProfileId(thickness, profilePasses, drillDepthMm, rampProfile) === '12-2pass-2mm-depth12p4') return { depth: 12.4, passes: [6.2, 12.4], drill: 2 }
@@ -108,18 +110,19 @@ export function generateCam(drawing: CamDrawing, settings: CamSettings, compatib
   const allowance = settings.skipFinishingPass ? 0 : finishingAllowanceMm
   const fastPeckReturn = fastPeckReturnPreset(materialProfileId(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, settings.efficiencyTest))
   const profileId = materialProfileId(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, settings.efficiencyTest)
-  const rampSettings = compatibility?.legacyBreakthroughRamp && profileId === '12-2pass-2mm-depth12p4'
-    ? rampPreset() : rampPreset(settings.rampProfile, profileId)
-  const cutFeed = cutFeedPreset(materialProfileId(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, settings.efficiencyTest))
+  const machinePreset = usesAndyFast12(settings.machineProfile, profileId) ? andyFast12Preset : undefined
+  const rampSettings = machinePreset ?? (compatibility?.legacyBreakthroughRamp && profileId === '12-2pass-2mm-depth12p4'
+    ? rampPreset() : rampPreset(settings.rampProfile, profileId))
+  const cutFeed = machinePreset?.cutFeed ?? cutFeedPreset(materialProfileId(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, settings.efficiencyTest))
   if (settings.finishingFeedMultiplier !== undefined && (!Number.isFinite(settings.finishingFeedMultiplier) || settings.finishingFeedMultiplier < 1 || settings.finishingFeedMultiplier > 2)) throw new Error('Finishing feed multiplier must be between 1 and 2.')
-  const finishFeed = settings.finishingFeedMultiplier !== undefined ? cutFeed * settings.finishingFeedMultiplier : finishingFeedPreset(materialProfileId(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, settings.efficiencyTest))
+  const finishFeed = machinePreset?.finishingFeed ?? (settings.finishingFeedMultiplier !== undefined ? cutFeed * settings.finishingFeedMultiplier : finishingFeedPreset(materialProfileId(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, settings.efficiencyTest)))
   const slope = Math.tan(rampSettings.rampDegrees * Math.PI / 180)
   const errors = [...drawing.errors], warnings = [...drawing.warnings]
   if (settings.rampProfile !== undefined && !materialProfileId(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, settings.efficiencyTest)) errors.push('Use a supported material, pass, drill depth and ramp combination.')
   if (settings.efficiencyTest && !materialProfileId(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, true)) errors.push('The efficiency test requires 18 mm stock, 9 mm drills and the 20 mm/s ramp.')
   const programs = settings.programs ?? defaultProgramSettings
   errors.push(...validatePrograms(programs, camPreset.clearance))
-  const material = materialPreset(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile)
+  const material = materialPreset(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, settings.machineProfile)
   if (settings.drillDepthMm !== undefined && !materialProfileId(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile, settings.efficiencyTest)) errors.push('Use a supported material, pass, drill depth and ramp combination.')
   if (![6, 12, 13, 14, 15, 18].includes(settings.thickness)) errors.push('Select 6 mm, 12 mm, 13 mm, 14 mm, 15 mm or 18 mm material.')
   if (!validProfilePassSelection(settings.thickness, settings.profilePasses, settings.drillDepthMm, settings.rampProfile)) errors.push('Profile pass selection requires a supported preset: 12 mm with 1, 2, 3 or 4 passes, or 13/14 mm with 4 passes, 2 mm drills and the 10 mm/s, 5 degree ramp.')
@@ -456,7 +459,7 @@ export function generateCam(drawing: CamDrawing, settings: CamSettings, compatib
   const maxX = Math.ceil(Math.max(0, exactBounds.maxX, ...cutPoints.map(p => p.x)) * 10000) / 10000
   const maxY = Math.ceil(Math.max(0, exactBounds.maxY, ...cutPoints.map(p => p.y)) * 10000) / 10000
   if (maxX > 10000 || maxY > 10000) errors.push('Compensated machining extent exceeds 10,000 mm.')
-  const header = [...(settings.finishingFeedMultiplier ? [`(Finishing feed ${finishFeed} mm/min / ${settings.finishingFeedMultiplier} x cutting feed)`] : []), ...(settings.skipFinishingPass ? ['(Finishing pass disabled: cut to size with zero allowance)'] : []), `(DXF CAM - ${hasControllerStart(programs.startGcode) ? 'DUET' : 'DDCS 4.1'} - OPERATOR REVIEW REQUIRED)`, `(Material ${settings.thickness} mm / cutter ${camPreset.diameter} mm / drill depth ${material.drill} mm / peck 2 mm)`, `(Ramp ${rampSettings.rampDegrees} degrees F${rampSettings.rampFeed} / cutting F${cutFeed} / tabs 10 mm wide, 6 mm above final depth)`, `(Drawing translation X${n(shift.x)} Y${n(shift.y)})`, ...(fastPeckReturn ? [`(${settings.efficiencyTest ? 'TEST PROFILE' : 'FAST PROFILE'}: finishing F${finishFeed} / fast peck return 0.5 mm above previous depth / clearance Z20)`] : []), ...startProgramLines(programs, 20), ...programLines(programs.spindleStartGcode)]
+  const header = [...(machinePreset ? [`(${andyFast12Description})`] : []), ...(settings.finishingFeedMultiplier && !machinePreset ? [`(Finishing feed ${finishFeed} mm/min / ${settings.finishingFeedMultiplier} x cutting feed)`] : []), ...(settings.skipFinishingPass ? ['(Finishing pass disabled: cut to size with zero allowance)'] : []), `(DXF CAM - ${hasControllerStart(programs.startGcode) ? 'DUET' : 'DDCS 4.1'} - OPERATOR REVIEW REQUIRED)`, `(Material ${settings.thickness} mm / cutter ${camPreset.diameter} mm / drill depth ${material.drill} mm / peck 2 mm)`, `(Ramp ${rampSettings.rampDegrees} degrees F${rampSettings.rampFeed} / cutting F${cutFeed} / tabs 10 mm wide, 6 mm above final depth)`, `(Drawing translation X${n(shift.x)} Y${n(shift.y)})`, ...(fastPeckReturn ? [`(${settings.efficiencyTest ? 'TEST PROFILE' : 'FAST PROFILE'}: finishing F${finishFeed} / fast peck return 0.5 mm above previous depth / clearance Z20)`] : []), ...startProgramLines(programs, 20), ...programLines(programs.spindleStartGcode)]
   for (const op of operations) { op.firstLine += header.length; op.lastLine += header.length }
   const candidate = [...header, ...lines, 'G00 Z20', 'M05', ...programLines(programs.endGcode), ''].join('\n')
   const simulation = simulateGCode(candidate)

@@ -1,3 +1,4 @@
+import type { MachineProfileKey } from '../cam/machineCutting'
 import type { PartInstance } from './PartInstance'
 import type { MaterialProfileId } from '../cam/materialProfiles'
 import type { SheetMaterial, StockMaterial } from './stockMaterial'
@@ -18,6 +19,8 @@ export interface GCodePreset {
 }
 
 export interface Sheet {
+  // Export context only: catalogue programs remain machine-neutral.
+  machineProfile?: MachineProfileKey
   finishingFeedMultiplier?: number
   skipFinishingPass?: boolean
   nestingMethod?: 'v1' | 'v2'

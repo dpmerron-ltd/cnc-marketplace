@@ -1,3 +1,5 @@
+import { forAndyFast12 } from '../cam/forAndyFast12'
+import { usesAndyFast12 } from '../cam/machineCutting'
 import { memoryBoundPart } from './planningMemory'
 import { withFastFinishing } from '../cam/withFastFinishing'
 import { withoutFinishing } from '../cam/withoutFinishing'
@@ -8,7 +10,7 @@ import { createPartFromGCode } from './importPart'
 
 const cache = new WeakMap<Part, Map<MaterialProfileId, { gcode: string; part: Part }>>()
 
-function selectSavedMaterialParts(parts: Part[], sheet: Pick<Sheet, 'materialProfile' | 'skipFinishingPass' | 'finishingFeedMultiplier'> & { instances: ReadonlyArray<{ partId: string }> }) {
+function selectSavedMaterialParts(parts: Part[], sheet: Pick<Sheet, 'materialProfile' | 'skipFinishingPass' | 'finishingFeedMultiplier' | 'machineProfile'> & { instances: ReadonlyArray<{ partId: string }> }) {
   const errors: string[] = []
   if (sheet.materialProfile === undefined) return { parts, errors }
   const profile = materialProfiles.find(profile => profile.id === sheet.materialProfile)
@@ -35,8 +37,16 @@ function selectSavedMaterialParts(parts: Part[], sheet: Pick<Sheet, 'materialPro
   return { parts: selected, errors }
 }
 
-export function selectMaterialParts(parts: Part[], sheet: Pick<Sheet, 'materialProfile' | 'skipFinishingPass' | 'finishingFeedMultiplier'> & { instances: ReadonlyArray<{ partId: string }> }) {
+export function selectMaterialParts(parts: Part[], sheet: Pick<Sheet, 'materialProfile' | 'skipFinishingPass' | 'finishingFeedMultiplier' | 'machineProfile'> & { instances: ReadonlyArray<{ partId: string }> }) {
   const selected = selectSavedMaterialParts(parts, sheet)
+  if (usesAndyFast12(sheet.machineProfile, sheet.materialProfile) && !selected.errors.length) {
+    const placed = new Set(sheet.instances.map(i => i.partId))
+    return { errors: selected.errors, parts: selected.parts.map(part => {
+      if (!placed.has(part.id)) return part
+      try { return forAndyFast12(part, sheet.materialProfile!, sheet.skipFinishingPass) }
+      catch (error) { selected.errors.push(`${part.name}: ${error instanceof Error ? error.message : 'Andy FAST regeneration failed.'}`); return part }
+    }) }
+  }
   if ((!sheet.skipFinishingPass && !sheet.finishingFeedMultiplier) || selected.errors.length) return selected
   const placed = new Set(sheet.instances.map(i => i.partId))
   return { errors: selected.errors, parts: selected.parts.map(part => {

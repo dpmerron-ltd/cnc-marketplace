@@ -1,3 +1,4 @@
+import { andyFast12Description, usesAndyFast12 } from '../cam/machineCutting'
 import type { ProgramSettings } from '../gcode/programSettings'
 import { physicalSheet, sheetMaterial, stockLabel, stockErrors, type SheetMaterial } from '../models/stockMaterial'
 import { buildPartLabels, type PartLabel } from '../labels/partLabels'
@@ -18,6 +19,7 @@ export const machineStatusNames: Record<MachineStatus, string> = { waiting: 'Wai
 export interface MachineFile { sheetIndices?: number[]; filename: string; gcode: string; sha256: string; estimatedSeconds: number }
 export interface MachineVariant { key: 'andy' | 'dan'; label: string; programs: ProgramSettings; files: MachineFile[] }
 export interface ExportSnapshot {
+  machineProfile?: Sheet['machineProfile']
   machineVariants?: MachineVariant[]
   skipFinishingPass?: boolean
   version: 1
@@ -88,9 +90,9 @@ export async function buildExportSnapshot(input: {
   }
   return {
     ...(machineVariants ? { machineVariants } : {}),
-    version: 1, skipFinishingPass: sheet.skipFinishingPass, jobId: input.jobId, labels: buildPartLabels(input.parts, input.items ?? [], sheet), materialProfile: sheet.materialProfile, mode: input.mode, map, sheets, files, safeZ,
+    version: 1, machineProfile: sheet.machineProfile, skipFinishingPass: sheet.skipFinishingPass, jobId: input.jobId, labels: buildPartLabels(input.parts, input.items ?? [], sheet), materialProfile: sheet.materialProfile, mode: input.mode, map, sheets, files, safeZ,
     material: [...new Set(sheets.filter(s => sheet.instances.some(i => i.sheetIndex === s.index)).map(s => s.materialSetup?.stockMaterial ? stockLabel(s.materialSetup.stockMaterial) : s.materialSetup?.material?.trim() || 'Not specified'))].join('; '),
-    thickness: [...new Set(sheets.filter(s => sheet.instances.some(i => i.sheetIndex === s.index)).map(s => materialProfiles.find(profile => profile.id === s.materialSetup?.materialProfile)?.label ?? 'Original NC - verify stock thickness'))].join('; '),
+    thickness: [...new Set(sheets.filter(s => sheet.instances.some(i => i.sheetIndex === s.index)).map(s => usesAndyFast12(sheet.machineProfile, s.materialSetup?.materialProfile) ? andyFast12Description : materialProfiles.find(profile => profile.id === s.materialSetup?.materialProfile)?.label ?? 'Original NC - verify stock thickness'))].join('; '),
     deepestCutMm: input.summary.deepestCutMm, warnings: [...input.summary.exportWarnings], programs: sheet.gcodeSettings,
   }
 }

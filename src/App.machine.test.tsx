@@ -1,3 +1,6 @@
+import legacyFast from './cam/fixtures/legacy-breakthrough.json'
+import { createPartFromGCode } from './gcode/importPart'
+import { simulateGCode } from './gcode/simulator'
 import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -34,6 +37,49 @@ describe('export saves a machine snapshot before downloading', () => {
     } })
   })
   afterEach(() => { cleanup(); configure({ asyncUtilTimeout: 1000 }) })
+  it.each([{ current: 'andy', mode: 'sheets' }, { current: 'dan', mode: 'sheets' }, { current: 'andy', mode: 'combined' }] as const)('exports FAST programs with $current as current machine in $mode mode', async ({ current, mode }) => {
+    const remote = await mock.load()
+    const part = { ...remote.parts[0], ...createPartFromGCode('fast.nc', legacyFast.gcode, legacyFast.dxf, testItem.id), id: testParts[0].id, ownerId: 'alice' }
+    part.metadata.materialVariants = { version: 1, primaryProfile: '12-2pass-2mm-depth12p4', profiles: {
+      '12-2pass-2mm-depth12p4': { gcode: legacyFast.gcode, errors: [], warnings: [] },
+    } } as never
+    remote.parts = [part]
+    remote.sheet.materialProfile = '12-2pass-2mm-depth12p4'
+    mock.load.mockResolvedValue(remote)
+    mock.profiles.mockResolvedValue([
+      { key: 'andy', label: 'Andy', isCurrent: current === 'andy', programs: { ...defaultProgramSettings, spindleStartGcode: '' } },
+      { key: 'dan', label: 'Dan', isCurrent: current === 'dan', programs: defaultProgramSettings },
+    ])
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sheet' }))
+    if (mode === 'combined') {
+      fireEvent.click(await screen.findByRole('button', { name: 'Preview' }))
+      expect(await screen.findByRole('heading', { name: 'Combined G-code Preview' })).toBeInTheDocument()
+    }
+    fireEvent.click(await screen.findByRole('button', { name: mode === 'sheets' ? 'Export Sheets' : 'Export Combined' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export G-code' }))
+    await waitFor(() => expect(mode === 'sheets' ? mock.archive : mock.download).toHaveBeenCalledTimes(1))
+    const snapshot = mock.saveRun.mock.calls[0][2]
+    if (mode === 'combined') {
+      expect(snapshot.machineProfile).toBe('andy')
+      expect(snapshot.deepestCutMm).toBe(12.6)
+      expect(snapshot.files[0].gcode).toContain('(Pass depth 3.15 mm)')
+      expect(simulateGCode(snapshot.files[0].gcode).deepestCutMm).toBe(12.6)
+      expect(snapshot.machineVariants).toBeUndefined()
+      return
+    }
+    const andy = snapshot.machineVariants.find((v: { key: string }) => v.key === 'andy').files[0].gcode
+    const dan = snapshot.machineVariants.find((v: { key: string }) => v.key === 'dan').files[0].gcode
+    expect(simulateGCode(andy).deepestCutMm).toBe(12.6)
+    expect(andy).toContain('(Pass depth 3.15 mm)')
+    expect(andy).toContain('F1500')
+    expect(andy).not.toContain('M03')
+    expect(simulateGCode(dan).deepestCutMm).toBe(12.4)
+    expect(dan).not.toContain('Pass depth 3.15')
+    expect(snapshot.machineProfile).toBe(current)
+    expect(snapshot.deepestCutMm).toBe(current === 'andy' ? 12.6 : 12.4)
+    expect(snapshot.files[0].gcode).toBe(current === 'andy' ? andy : dan)
+  })
   it('saves both independent profiles once and downloads both folders only after a successful retry', async () => {
     const remote = await mock.load()
     remote.sheet.instances.push({ ...remote.sheet.instances[0], id: 'second', sheetIndex: 1 })
