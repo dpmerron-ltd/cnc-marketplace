@@ -120,6 +120,37 @@ describe('export saves a machine snapshot before downloading', () => {
     expect(mock.saveRun.mock.calls[1]).toEqual(first)
   })
 
+  it('downloads all sheets sequentially and resumes a failed sheet without repeating completed downloads', async () => {
+    const remote = await mock.load()
+    remote.sheet.instances.push(...[1, 2].map(sheetIndex => ({ ...remote.sheet.instances[0], id: `copy-${sheetIndex}`, sheetIndex })))
+    mock.load.mockResolvedValue(remote)
+    mock.profiles.mockResolvedValue([
+      { key: 'andy', label: 'Andy', isCurrent: false, programs: { ...defaultProgramSettings, spindleStartGcode: 'S16000 M03' } },
+      { key: 'dan', label: 'Dan', isCurrent: true, programs: defaultProgramSettings },
+    ])
+    mock.saveRun.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Offline'))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sheet' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Sheets' }))
+    const download = await screen.findByRole('button', { name: 'Download individual sheets' })
+    fireEvent.click(download); fireEvent.click(download)
+    expect(await screen.findByRole('alert')).toHaveTextContent('at sheet 2: Offline')
+    expect(mock.saveRun).toHaveBeenCalledTimes(2)
+    expect(mock.download).toHaveBeenCalledTimes(2)
+    expect(mock.download.mock.calls.map(call => call[0])).toEqual([expect.stringMatching(/^Andy-.*sheet-1/), expect.stringMatching(/^Dan-.*sheet-1/)])
+    const failedId = mock.saveRun.mock.calls[1][0]
+    fireEvent.click(screen.getByRole('button', { name: 'Resume individual downloads' }))
+    await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(6))
+    expect(mock.saveRun).toHaveBeenCalledTimes(4)
+    expect(mock.saveRun.mock.calls[2][0]).toBe(failedId)
+    expect(mock.saveRun.mock.calls.map(call => call[2].files[0].sheetIndices)).toEqual([[0], [1], [1], [2]])
+    expect(mock.saveRun.mock.calls.every(call => call[2].files.length === 1)).toBe(true)
+    expect(mock.archive).not.toHaveBeenCalled()
+    expect(mock.download.mock.calls[4][0]).toMatch(/^Andy-.*sheet-3/)
+    expect(mock.download.mock.calls[5][0]).toMatch(/^Dan-.*sheet-3/)
+    await screen.findByText('All sheets downloaded individually and saved to Cutting Jobs, waiting to cut.')
+  })
+
   it('blocks sheet export when paired profiles cannot be loaded', async () => {
     mock.profiles.mockRejectedValue(new Error('Both machine profiles are required'))
     render(<App />)
