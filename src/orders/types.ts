@@ -16,6 +16,7 @@ export interface ShopifyOrder {
   closedAt?: string | null
   id: string
   name: string
+  shippingLines?: { nodes: Array<{ title: string; code: string | null; deliveryCategory: string | null; isRemoved: boolean }>; pageInfo: OrderPageInfo }
   assignment?: OrderAssignment | null
   lineItems: { nodes: ShopifyLineItem[]; pageInfo: OrderPageInfo }
 }

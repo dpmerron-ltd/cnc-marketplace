@@ -128,3 +128,14 @@ describe('Shopify orders page', () => {
     expect(screen.queryByRole('button', { name: '#1001' })).not.toBeInTheDocument()
   })
 })
+
+it('offers order labels without a sheet and closes them when the account changes', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  const page = render(<OrdersPage userId="alice" />)
+  fireEvent.click(await screen.findByRole('button', {name:'Print order number label for #1001'}))
+  await screen.findByRole('button', {name:'Print label'})
+  expect(screen.getByRole('dialog', {name:'Print order number label'})).toBeInTheDocument()
+  page.rerender(<OrdersPage userId="bob" />)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await screen.findByText('No Shopify store connected to this account.')
+})

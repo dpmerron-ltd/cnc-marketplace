@@ -111,3 +111,13 @@ it('lists ready-to-pack orders oldest first with a fixed query and cursor, and r
  expect(String(fetcher.mock.calls.at(-1)?.[1]?.body)).toContain('tagsRemove')
  await expect(reader.pendingPacking!(bob)).rejects.toMatchObject({status:404})
 })
+
+it('loads shipping methods for labels through the existing order detail query', async () => {
+  const { reader, fetcher } = fixture()
+  const shippingLines = { nodes: [{title:'Collection',code:null,deliveryCategory:'pick-up',isRemoved:false}],pageInfo }
+  fetcher.mockResolvedValueOnce(response({access_token:'t',expires_in:86400,scope:'read_orders'})).mockResolvedValueOnce(response({data:{order:{...order,shippingLines}}}))
+  expect((await reader.order(alice,'123',new URLSearchParams())).order.shippingLines).toEqual(shippingLines)
+  const sent = JSON.parse(String(fetcher.mock.calls[1][1]?.body))
+  expect(sent.query).toContain('shippingLines(first: 100)')
+  expect(sent.query).toContain('title code deliveryCategory isRemoved')
+})

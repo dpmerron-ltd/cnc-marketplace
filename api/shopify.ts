@@ -13,10 +13,11 @@ const listParams = z.strictObject({ after: cursor, status: z.enum(['all', 'open'
 const detailParams = z.strictObject({ after: cursor })
 const pageInfo = z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }).refine(p => !p.hasNextPage || Boolean(p.endCursor))
 const lineItem = z.object({ id: z.string(), title: z.string(), variantTitle: z.string().nullable(), sku: z.string().nullable(), quantity: z.number().int().nonnegative(), currentQuantity: z.number().int().nonnegative(), unfulfilledQuantity: z.number().int().nonnegative() })
-const order = z.object({ id: z.string().regex(/^gid:\/\/shopify\/Order\/\d+$/), name: z.string(), createdAt: z.string().optional(), cancelledAt: z.string().nullable().optional(), closedAt: z.string().nullable().optional(), lineItems: z.object({ nodes: z.array(lineItem), pageInfo }) })
+const shippingLines = z.object({ nodes: z.array(z.object({ title: z.string(), code: z.string().nullable(), deliveryCategory: z.string().nullable(), isRemoved: z.boolean() })), pageInfo })
+const order = z.object({ shippingLines: shippingLines.optional(), id: z.string().regex(/^gid:\/\/shopify\/Order\/\d+$/), name: z.string(), createdAt: z.string().optional(), cancelledAt: z.string().nullable().optional(), closedAt: z.string().nullable().optional(), lineItems: z.object({ nodes: z.array(lineItem), pageInfo }) })
 const itemFields = 'nodes { id title variantTitle sku quantity currentQuantity unfulfilledQuantity } pageInfo { hasNextPage endCursor }'
 const listQuery = `query CncOrders($after: String, $query: String!) { orders(first: 25, after: $after, sortKey: CREATED_AT, reverse: true, query: $query) { nodes { id name createdAt cancelledAt closedAt lineItems(first: 5) { ${itemFields} } } pageInfo { hasNextPage endCursor } } }`
-const detailQuery = `query CncOrder($id: ID!, $after: String) { order(id: $id) { id name createdAt cancelledAt closedAt lineItems(first: 100, after: $after) { ${itemFields} } } }`
+const detailQuery = `query CncOrder($id: ID!, $after: String) { order(id: $id) { id name createdAt cancelledAt closedAt shippingLines(first: 100) { nodes { title code deliveryCategory isRemoved } pageInfo { hasNextPage endCursor } } lineItems(first: 100, after: $after) { ${itemFields} } } }`
 const filters = { all: '', open: 'status:open', unfulfilled: 'status:open (fulfillment_status:unfulfilled OR fulfillment_status:partial)', fulfilled: 'fulfillment_status:fulfilled', cancelled: 'status:cancelled' }
 
 export interface ShopifyReader {
