@@ -317,3 +317,28 @@ describe('G-code exporter source machining settings', () => {
     expect(result.gcode).not.toMatch(/\nG00 X(?:10|320) Y10 F2400\nG00 Z0 F900\n/)
   })
 })
+
+describe('large cutting programs', () => {
+  it.each([['combined', exportCombinedGCode], ['physical', (parts: Parameters<typeof exportCombinedGCode>[0], sheet: Sheet) => exportPhysicalSheetGCodes(parts, sheet)[0]]] as const)('%s export preserves every move without exceeding argument stack limits', (_name, exportSheet) => {
+    const count = 140_000
+    const part = createPartFromGCode('large.nc', `G21\nG90\nG00 X0 Y0 Z5\nG01 Z-2 F300\nG01 X10 Y0 F1000\nG01 X10 Y10\nG01 X0 Y10\nG01 X0 Y0\n${'G01 X1 Y1 F1000\n'.repeat(count)}G00 Z5\nM30`)
+    const result = exportSheet([part], makeSheet(makeInstance(part.id)))
+    expect(result.errors).toEqual([])
+    expect(result.gcode.split('\n').filter(line => line === 'G01 X11 Y11 F1000')).toHaveLength(count)
+    expect(result.gcode.trim().endsWith('M30')).toBe(true)
+  }, 30_000)
+  it('assembles multiple large components with a clearance override without losing lines', () => {
+    const count = 70_000
+    const part = createPartFromGCode('many-lines.nc', `G21\nG90\nG00 X0 Y0 Z5\nG01 Z-2 F300\nG01 X10 Y0 F1000\nG01 X10 Y10\nG01 X0 Y10\nG01 X0 Y0\n${'G01 X1 Y1 F1000\n'.repeat(count)}G00 Z5\nM30`)
+    const sheet = makeSheet(makeInstance(part.id))
+    sheet.safeZOverrideMm = 10
+    sheet.instances.push({ ...makeInstance(part.id), id: 'i2', x: 30 })
+    const [result] = exportPhysicalSheetGCodes([part], sheet)
+    expect(result.errors).toEqual([])
+    const lines = result.gcode.split('\n')
+    expect(lines.filter(line => line === 'G01 X11 Y11 F1000')).toHaveLength(count)
+    expect(lines.filter(line => line === 'G01 X31 Y11 F1000')).toHaveLength(count)
+    expect(result.gcode.trim().endsWith('M30')).toBe(true)
+  }, 30_000)
+
+})

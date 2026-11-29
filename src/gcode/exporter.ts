@@ -76,7 +76,7 @@ function reachCheckLines(parts: Part[], sheet: Sheet, sheetIndex: number): { lin
       continue
     }
     const prepared = preparationBounds(part, instance, sheet.gcodeSettings.safeZ)
-    errors.push(...prepared.errors)
+    append(errors, prepared.errors)
     const bounds = prepared.bounds
     if (!isFiniteBounds(bounds) || bounds.minX < 0 || bounds.minY < 0 || bounds.maxX > sheet.width || bounds.maxY > sheet.height) {
       errors.push(`${part.name} has invalid or out-of-sheet machining bounds for the reach check.`)
@@ -138,7 +138,7 @@ function screwMarkingLines(parts: Part[], sheet: Sheet, sheetIndex: number): { l
   }
 
   lines.push(`(Screw marks: ${plan.points.length}; 6 mm cutter; recessed screws; Z0 at material surface)`)
-  lines.push(...sheet.gcodeSettings.spindleStartGcode.split('\n').filter(Boolean))
+  append(lines, sheet.gcodeSettings.spindleStartGcode.split('\n').filter(Boolean))
   lines.push(`G00 Z${formatNumber(sheet.gcodeSettings.safeZ)}`)
   for (const [index, point] of plan.points.entries()) {
     lines.push(`(Screw mark ${index + 1})`)
@@ -207,8 +207,8 @@ function transformedInstanceLines(
     const sourceInitialFeed = part.parsed.startLines.flatMap(line => line.words).filter(word => word.letter === 'F').at(-1)?.value
     if (sourceInitialFeed !== undefined) output.push(`F${formatNumber(sourceInitialFeed)}`)
 
-    errors.push(...transformed.errors)
-    warnings.push(...transformed.warnings)
+    append(errors, transformed.errors)
+    append(warnings, transformed.warnings)
     const transformedLines = withoutSourceFooterRapids(transformed.transformedLines)
     const rapidBelowSurfaceCount = transformedLines.filter((line) => line.effectiveMotion === 'G00' && (wordValue(line, 'Z') ?? 0) < 0).length
     if (rapidBelowSurfaceCount > 0) {
@@ -216,10 +216,10 @@ function transformedInstanceLines(
     }
     if (sheet.safeZOverrideMm != null) {
       const overridden = overrideClearance(part, transformedLines, sheet.safeZOverrideMm)
-      errors.push(...overridden.errors)
-      output.push(...overridden.lines)
+      append(errors, overridden.errors)
+      append(output, overridden.lines)
     } else {
-      output.push(...transformedLines.map((line) => line.raw))
+      append(output, transformedLines.map((line) => line.raw))
     }
   }
 
@@ -247,7 +247,7 @@ export function exportCombinedGCode(parts: Part[], sheet: Sheet, programs?: Prog
   if (sheet.orderNumber) output.push(`(Order number: ${commentText(sheet.orderNumber)})`)
   output.push(`(Sheet: ${formatNumber(sheet.width)} x ${formatNumber(sheet.height)} mm)`)
   output.push(`(Physical sheets: ${sheetCount})`)
-  output.push(...(programs ? startProgramLines(programs, safeZ) : sheet.gcodeSettings.startGcode.split('\n').filter(Boolean)))
+  append(output, (programs ? startProgramLines(programs, safeZ) : sheet.gcodeSettings.startGcode.split('\n').filter(Boolean)))
 
   let instanceNumber = 0
   const usedSheetIndices = [...new Set(sheet.instances.map(instance => instance.sheetIndex))].sort((a, b) => a - b)
@@ -270,26 +270,26 @@ export function exportCombinedGCode(parts: Part[], sheet: Sheet, programs?: Prog
     output.push(`(Physical sheet ${sheetIndex + 1} of ${sheetCount})`)
     output.push(`(Load material: ${cutSideLabel(sheetCutSide(parts, sheet, sheetIndex))})`)
     const reachCheck = reachCheckLines(selectedParts, current, sheetIndex)
-    errors.push(...reachCheck.errors)
-    output.push(...reachCheck.lines)
+    append(errors, reachCheck.errors)
+    append(output, reachCheck.lines)
     const screwMarking = screwMarkingLines(selectedParts, current, sheetIndex)
-    errors.push(...screwMarking.errors)
-    warnings.push(...screwMarking.warnings)
-    output.push(...screwMarking.lines)
-    output.push(...sheet.gcodeSettings.spindleStartGcode.split('\n').filter(Boolean))
+    append(errors, screwMarking.errors)
+    append(warnings, screwMarking.warnings)
+    append(output, screwMarking.lines)
+    append(output, sheet.gcodeSettings.spindleStartGcode.split('\n').filter(Boolean))
 
     const sheetInstanceIds = sheet.instances.filter((candidate) => candidate.sheetIndex === sheetIndex).map((instance) => instance.id)
     const transformed = transformedInstanceLines(selectedParts, current, sheetInstanceIds, instanceNumber)
     instanceNumber = transformed.nextInstanceNumber
-    errors.push(...transformed.errors)
-    warnings.push(...transformed.warnings)
-    output.push(...transformed.lines)
+    append(errors, transformed.errors)
+    append(warnings, transformed.warnings)
+    append(output, transformed.lines)
   }
 
   output.push('')
   output.push(`G00 Z${formatNumber(sheet.gcodeSettings.safeZ)}`)
   if (programs) output.push('M05')
-  output.push(...sheet.gcodeSettings.endGcode.split('\n').filter(Boolean))
+  append(output, sheet.gcodeSettings.endGcode.split('\n').filter(Boolean))
 
   return { gcode: `${output.join('\n')}\n`, errors, warnings: Array.from(new Set(warnings)) }
 }
@@ -325,17 +325,17 @@ export function exportPhysicalSheetGCodes(parts: Part[], sheet: Sheet, programs?
     output.push(`(Load material: ${cutSideLabel(sheetCutSide(parts, sheet, sheetIndex))})`)
     output.push(`(Sheet size: ${formatNumber(sheet.width)} x ${formatNumber(sheet.height)} mm)`)
     if (current.materialProfile) output.push(`(Cutting preset: ${commentText(materialProfiles.find(profile => profile.id === current.materialProfile)!.label)})`)
-    output.push(...(programs ? startProgramLines(programs, safeZ) : sheet.gcodeSettings.startGcode.split('\n').filter(Boolean)))
+    append(output, (programs ? startProgramLines(programs, safeZ) : sheet.gcodeSettings.startGcode.split('\n').filter(Boolean)))
     const reachCheck = reachCheckLines(selectedParts, current, sheetIndex)
-    output.push(...reachCheck.lines)
+    append(output, reachCheck.lines)
     const screwMarking = screwMarkingLines(selectedParts, current, sheetIndex)
-    output.push(...screwMarking.lines)
-    output.push(...sheet.gcodeSettings.spindleStartGcode.split('\n').filter(Boolean))
-    output.push(...transformed.lines)
+    append(output, screwMarking.lines)
+    append(output, sheet.gcodeSettings.spindleStartGcode.split('\n').filter(Boolean))
+    append(output, transformed.lines)
     output.push('')
     output.push(`G00 Z${formatNumber(sheet.gcodeSettings.safeZ)}`)
     if (programs) output.push('M05')
-    output.push(...sheet.gcodeSettings.endGcode.split('\n').filter(Boolean))
+    append(output, sheet.gcodeSettings.endGcode.split('\n').filter(Boolean))
 
     return {
       sheetIndex,
@@ -344,4 +344,10 @@ export function exportPhysicalSheetGCodes(parts: Part[], sheet: Sheet, programs?
       warnings: Array.from(new Set([...screwMarking.warnings, ...transformed.warnings])),
     }
   })
+}
+
+// NC programs can contain more lines than a browser allows call arguments.
+// Append without spreading so source order and content are preserved at any size.
+function append<T>(target: T[], values: readonly T[]): void {
+  for (const value of values) target.push(value)
 }

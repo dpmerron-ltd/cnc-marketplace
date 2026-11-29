@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import * as exporter from '../gcode/exporter'
 import { buildDailyPlan, dailyPlanIsCurrent, scheduleDay, dayCutBudgetSeconds, type DayCut } from './dailyPlan'
 import { newWorkspace, sheetSignature } from './production'
 import { testItem, testParts } from '../test/jobFixtures'
@@ -225,4 +226,15 @@ it('keeps completed sheet signatures while splitting their waiting work into a n
  expect(waiting.sheet.screwMarkingEnabled).toBe(false);expect(waiting.sheet.finishingFeedMultiplier).toBe(1.9)
  expect(next.jobs.flatMap(j=>j.sheet.instances).map(p=>p.id).sort()).toEqual(job.sheet.instances.map(p=>p.id).sort())
  expect(JSON.stringify(first)).toBe(before)
+})
+
+
+it('stops the whole preview on an exporter stack failure instead of deferring affected orders', () => {
+  const source = input()
+  const original = JSON.stringify(source.workspace)
+  const mock = vi.spyOn(exporter, 'exportPhysicalSheetGCodes').mockImplementation(() => { throw new RangeError('Maximum call stack size exceeded.') })
+  try {
+    expect(() => buildDailyPlan(source)).toThrow(/Planning stopped while checking.*Maximum call stack size exceeded/)
+    expect(JSON.stringify(source.workspace)).toBe(original)
+  } finally { mock.mockRestore() }
 })

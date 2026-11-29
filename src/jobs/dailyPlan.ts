@@ -187,6 +187,7 @@ export function buildDailyPlan(input: DailyPlanInput, onProgress?: ReportPlannin
         ]
       }
     } catch (e) {
+      if (e instanceof RangeError) throw new Error(`Planning stopped while nesting ${order.name}: ${e.message}. No changes were saved.`)
       issues.push(`${order.name}: ${(e as Error).message}`)
     }
   }
@@ -299,6 +300,7 @@ export function buildDailyPlan(input: DailyPlanInput, onProgress?: ReportPlannin
           parts: instances.length
         })
       } catch (e) {
+        if (e instanceof RangeError) throw new Error(`Planning stopped while checking ${job.name}, sheet ${index + 1}: ${e.message}. No changes were saved.`)
         issues.push(`${job.name}, sheet ${index + 1}: ${(e as Error).message}`)
       }
     }
