@@ -65,13 +65,41 @@ describe('background auto nesting', () => {
     expect(onComplete).toHaveBeenCalledExactlyOnceWith(result)
   })
 
+  it('finishes a large job after more than 30 seconds while progress keeps advancing', () => {
+    const onComplete = vi.fn(), onStatus = vi.fn()
+    render(<AutoNestButton parts={testParts} sheet={sheet} onComplete={onComplete} onStatus={onStatus} />)
+    const worker = start()
+    for (const completed of [0, 50, 100, 129]) {
+      act(() => vi.advanceTimersByTime(40000))
+      worker.reply({ progress: { completed, total: 129 } })
+      expect(worker.terminate).not.toHaveBeenCalled()
+    }
+    worker.reply({ instances: result })
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith(result)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('times out a stalled worker even if it repeats the same progress', () => {
+    const onComplete = vi.fn(), onStatus = vi.fn()
+    render(<AutoNestButton parts={testParts} sheet={sheet} onComplete={onComplete} onStatus={onStatus} />)
+    const worker = start()
+    worker.reply({ progress: { completed: 100, total: 129 } })
+    act(() => vi.advanceTimersByTime(40000))
+    worker.reply({ progress: { completed: 100, total: 129 } })
+    act(() => vi.advanceTimersByTime(20000))
+    expect(worker.terminate).toHaveBeenCalledOnce()
+    expect(onStatus).toHaveBeenLastCalledWith(expect.stringContaining('60 seconds without progress'))
+    worker.reply({ instances: result })
+    expect(onComplete).not.toHaveBeenCalled()
+  })
+
   it.each(['error', 'crash', 'timeout', 'unmount'] as const)('leaves the sheet untouched on %s', failure => {
     const onComplete = vi.fn(), onStatus = vi.fn()
     const view = render(<AutoNestButton parts={testParts} sheet={sheet} onComplete={onComplete} onStatus={onStatus} />)
     const worker = start()
     if (failure === 'error') worker.reply({ error: 'No valid placement' })
     if (failure === 'crash') act(() => worker.onerror?.())
-    if (failure === 'timeout') act(() => vi.advanceTimersByTime(30000))
+    if (failure === 'timeout') act(() => vi.advanceTimersByTime(60000))
     if (failure === 'unmount') view.unmount()
     worker.reply({ instances: result })
     expect(onComplete).not.toHaveBeenCalled()

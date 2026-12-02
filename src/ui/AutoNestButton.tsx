@@ -13,6 +13,7 @@ interface Props {
 }
 interface Reply { instances?: PartInstance[]; error?: string; progress?: { completed: number; total: number } }
 type Inputs = Pick<Props, 'parts' | 'sheet' | 'accountId'>
+const stallTimeoutMs = 60000
 
 export function AutoNestButton({ parts, sheet, accountId, onComplete, onStatus }: Props) {
   const [state, setState] = useState<{ snapshot: Inputs; progress: { completed: number; total: number } }>()
@@ -40,12 +41,13 @@ export function AutoNestButton({ parts, sheet, accountId, onComplete, onStatus }
     try {
       const worker = new Worker(new URL('../nesting/worker.ts', import.meta.url), { type: 'module' })
       const snapshot = inputs.current
-      const timer = setTimeout(() => {
+      const startStallTimer = () => setTimeout(() => {
         if (running.current?.worker !== worker) return
         stop(); setState(undefined)
-        onStatus('Auto nesting timed out after 30 seconds. Your sheet is unchanged. Try fewer parts or send an exported project for investigation.')
-      }, 30000)
-      const request = { worker, timer, snapshot }
+        onStatus('Auto nesting stopped after 60 seconds without progress. Your sheet is unchanged. Try fewer parts or retry.')
+      }, stallTimeoutMs)
+      let completed = -1
+      const request = { worker, timer: startStallTimer(), snapshot }
       running.current = request
       setState({ snapshot, progress: { completed: 0, total: sheet.instances.filter(instance => !instance.locked).length } })
       onStatus('Auto nesting...')
@@ -56,7 +58,16 @@ export function AutoNestButton({ parts, sheet, accountId, onComplete, onStatus }
       }
       worker.onmessage = (event: MessageEvent<Reply>) => {
         if (!isCurrent()) return
-        if (event.data.progress) { setState({ snapshot, progress: event.data.progress }); return }
+        if (event.data.progress) {
+          // A large layout can take minutes; only stop a worker that stops advancing.
+          if (event.data.progress.completed > completed) {
+            completed = event.data.progress.completed
+            clearTimeout(request.timer)
+            request.timer = startStallTimer()
+          }
+          setState({ snapshot, progress: event.data.progress })
+          return
+        }
         if (event.data.error) { fail(`Auto nesting failed: ${event.data.error}`); return }
         if (!event.data.instances) { fail('Auto nesting returned no layout.'); return }
         const instances = event.data.instances
