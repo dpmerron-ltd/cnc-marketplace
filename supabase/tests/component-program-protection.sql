@@ -30,27 +30,27 @@ begin
     values ('protected-part', auth.uid(), '10000000-0000-4000-8000-000000000071', 'Right side', 'side.nc', 'G21', 10, 20, '{}', '{}', '{}')
     on conflict (id) do update set gcode = excluded.gcode;
     raise exception 'Stale program overwrite allowed';
-  exception when serialization_failure then null;
+  exception when sqlstate 'PT409' then null;
   end;
   begin
     update public.cnc_components set material_variants = '{"profiles":{"12":{"gcode":"G21"}}}' where id = 'protected-part';
     raise exception 'Stale variant overwrite allowed';
-  exception when serialization_failure then null;
+  exception when sqlstate 'PT409' then null;
   end;
   begin
     update public.cnc_components set material_variants = null where id = 'protected-part';
     raise exception 'Variant removal allowed';
-  exception when serialization_failure then null;
+  exception when sqlstate 'PT409' then null;
   end;
   begin
     update public.cnc_components set dxf = 'Different source' where id = 'protected-part';
     raise exception 'Source replacement allowed';
-  exception when serialization_failure then null;
+  exception when sqlstate 'PT409' then null;
   end;
   begin
     update public.cnc_components set width = 999 where id = 'protected-part';
     raise exception 'Stale geometry overwrite allowed';
-  exception when serialization_failure then null;
+  exception when sqlstate 'PT409' then null;
   end;
   if (select gcode from public.cnc_components where id = 'protected-part') <> 'G21 G90' then raise exception 'Corrected program lost'; end if;
   if (select material_variants #>> '{profiles,12,gcode}' from public.cnc_components where id = 'protected-part') <> 'G21 G90' then raise exception 'Corrected variant lost'; end if;

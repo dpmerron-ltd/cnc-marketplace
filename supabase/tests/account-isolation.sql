@@ -68,7 +68,7 @@ begin
   begin
     update public.cnc_components set material_variants = null where id = 'account-a-part';
     raise exception 'Browser program overwrite allowed';
-  exception when serialization_failure then null;
+  exception when sqlstate 'PT409' then null;
   end;
   begin
     update public.marketplace_items set owner_id = auth.uid();
