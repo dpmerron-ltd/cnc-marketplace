@@ -76,6 +76,8 @@ alter table public.cnc_components add constraint component_cut_side_valid check 
 
 -- Old open tabs still send whole-catalogue upserts. Protect corrected programs
 -- server-side as well as in the new client; API replacements use a guarded RPC.
+-- Business conflicts must return HTTP 409, not SQLSTATE 40001: PostgREST 14
+-- retries serialization failures indefinitely and can exhaust the API pool.
 create or replace function public.protect_component_program()
 returns trigger language plpgsql set search_path = '' as $$
 begin
@@ -84,7 +86,7 @@ begin
     is distinct from
     row(old.gcode, old.dxf, old.material_variants, old.width, old.height, old.bounding_box, old.original_bounds)
   then
-    raise exception 'Component program conflict: an existing machining program cannot be overwritten by browser autosave. Export Project to back up your layout, then reload to use the current components.' using errcode = '40001';
+    raise exception 'Component program conflict: an existing machining program cannot be overwritten by browser autosave. Export Project to back up your layout, then reload to use the current components.' using errcode = 'PT409';
   end if;
   return new;
 end $$;
@@ -670,7 +672,7 @@ create or replace function public.guard_cutting_workspace()
 returns trigger language plpgsql set search_path = '' as $$
 declare old_job jsonb; new_job jsonb; state record;
 begin
-  if new.workspace is distinct from old.workspace and new.workspace_version <> old.workspace_version + 1 then raise exception 'This cutting plan changed on another device. Reload the saved plan before continuing.' using errcode = '40001'; end if;
+  if new.workspace is distinct from old.workspace and new.workspace_version <> old.workspace_version + 1 then raise exception 'This cutting plan changed on another device. Reload the saved plan before continuing.' using errcode = 'PT409'; end if;
   for old_job in select value from jsonb_array_elements(old.workspace->'jobs') loop
     for state in select key, value from jsonb_each(old_job->'sheets') where value->>'stage' in ('cutting','cut') loop
       select value into new_job from jsonb_array_elements(new.workspace->'jobs') where value->>'id' = old_job->>'id';
@@ -698,7 +700,7 @@ begin
   select * into current_plan from public.sheet_projects where id = owner::text and owner_id = owner for update;
   if found then
     if current_plan.workspace = p_workspace and current_plan.sheet = p_sheet and current_plan.selected_item_id is not distinct from p_selected_item_id then return current_plan.workspace_version; end if;
-    if current_plan.workspace_version <> p_expected_version then raise exception 'This cutting plan changed on another device. Reload the saved plan before continuing.' using errcode = '40001'; end if;
+    if current_plan.workspace_version <> p_expected_version then raise exception 'This cutting plan changed on another device. Reload the saved plan before continuing.' using errcode = 'PT409'; end if;
     next_version := current_plan.workspace_version + 1;
     update public.sheet_projects set workspace = p_workspace, sheet = p_sheet, selected_item_id = p_selected_item_id, workspace_version = next_version, updated_at = now() where id = owner::text and owner_id = owner;
   else

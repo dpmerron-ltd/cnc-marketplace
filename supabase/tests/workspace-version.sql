@@ -1,4 +1,6 @@
 begin;
+-- Exercise the trigger as a legacy client; this grant rolls back with the test.
+grant select, update on public.sheet_projects to authenticated;
 insert into auth.users(id,email) values ('00000000-0000-4000-8000-000000000088','workspace-version@example.com');
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000088';
@@ -12,7 +14,15 @@ do $$ declare v integer; a jsonb := '{"activeId":"job","jobs":[{"id":"job","shee
   begin
     perform public.save_cnc_workspace(auth.uid(), a, '{}', null, 1);
     raise exception 'Stale device overwrote newer waiting work';
-  exception when serialization_failure then null; end;
+  exception when sqlstate 'PT409' then null; end;
+  -- Direct stale writes must also fail without a retryable serialization error.
+  begin
+    update public.sheet_projects set workspace = a where id = auth.uid()::text;
+    raise exception 'Direct stale workspace overwrite allowed';
+  exception when sqlstate 'PT409' then null; end;
+  if (select workspace from public.sheet_projects where id = auth.uid()::text) <> b
+    or (select workspace_version from public.sheet_projects where id = auth.uid()::text) <> 2
+  then raise exception 'Rejected conflict changed the saved plan'; end if;
   begin
     perform public.save_cnc_workspace('00000000-0000-4000-8000-000000000009', a, '{}', null, 2);
     raise exception 'Account switching bypass';
