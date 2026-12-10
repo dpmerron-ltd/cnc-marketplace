@@ -1,14 +1,27 @@
-import { sheetMaterial, stockLabel } from '../models/stockMaterial'
+import { materialProfiles } from '../cam/materialProfiles'
+import { sheetMaterial, type SheetMaterial } from '../models/stockMaterial'
 import type { Part } from '../models/Part'
 import type { Sheet } from '../models/Sheet'
-import { sheetCutSide } from '../models/cutSide'
+import { sheetCutSide, type SheetCutSide } from '../models/cutSide'
 
-export function sheetGCodeFilename(base: string, parts: Part[], sheet: Sheet, index?: number): string {
+export function stockThickness(setup: SheetMaterial): number | undefined {
+  return setup.stockMaterial?.thicknessMm
+    ?? materialProfiles.find(profile => profile.id === setup.materialProfile)?.thickness
+    ?? (Number(setup.material?.match(/\b(\d+(?:\.\d+)?)\s*mm\b/i)?.[1]) || undefined)
+}
+
+export function sheetProgramFilename(sheets: Array<{ index: number; thickness?: number; cutSide?: SheetCutSide }>): string {
+  const ordered = [...sheets].sort((a, b) => a.index - b.index)
+  const sheetNumbers = ordered.map(sheet => String(sheet.index + 1).padStart(2, '0'))
+  const numbers = ordered.length > 1 ? `${sheetNumbers[0]}-${sheetNumbers.at(-1)}` : sheetNumbers[0]
+  const thicknesses = new Set(ordered.map(sheet => sheet.thickness ?? 'unknown'))
+  const thickness = thicknesses.size === 1 ? [...thicknesses][0] : 'mixed'
+  const directions = new Set(ordered.flatMap(sheet => sheet.cutSide === 'mixed' ? ['up', 'down'] : [sheet.cutSide === 'non-pattern' ? 'down' : 'up']))
+  const direction = directions.size > 1 ? 'up-down' : [...directions][0]
+  return `${ordered.length > 1 ? 'sheets' : 'sheet'}${numbers}-${thickness}-${direction}.nc`
+}
+
+export function sheetGCodeFilename(parts: Part[], sheet: Sheet, index?: number): string {
   const indices = index === undefined ? [...new Set(sheet.instances.map(i => i.sheetIndex))] : [index]
-  const sides = new Set(indices.map(i => sheetCutSide(parts, sheet, i)).filter(side => side !== 'either'))
-  const suffix = sides.size > 1 || sides.has('mixed') ? '-pattern-and-non-pattern-sides'
-    : sides.has('pattern') ? '-pattern-side-up' : sides.has('non-pattern') ? '-non-pattern-side-up' : ''
-  const stocks = [...new Set(indices.map(i => sheetMaterial(sheet, i).stockMaterial).filter(Boolean).map(stock => stockLabel(stock)))]
-  const material = stocks.length > 1 ? '-mixed-materials' : stocks.length ? '-' + stocks[0].toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/-+$/,'') : ''
-  return `${base}${material}${suffix}.nc`
+  return sheetProgramFilename(indices.map(index => ({ index, thickness: stockThickness(sheetMaterial(sheet, index)), cutSide: sheetCutSide(parts, sheet, index) })))
 }

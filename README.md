@@ -4,11 +4,17 @@ Local-first MVP for arranging pre-generated Estlcam CNC G-code files on a sheet 
 
 The app treats individual `.nc`, `.tap`, `.gcode`, or `.cnc` files as reusable machining assets. The sheet workflow preserves their existing CAM toolpaths, normalizes the part footprint, transforms XY coordinates for placement and rotation (including automatic edge-aligned straightening), and exports combined programs with safe Z transitions. The separate **Generate** page creates new component G-code from DXF using 6 mm, 12 mm, 15 mm or 18 mm material presets, reviewed operation assignments, cutter compensation, ramps, and holding tabs. See [DXF generator settings and limitations](docs/CAM.md).
 
-Each account configures its own start, spindle-start and end programs under **Profile > CNC Program Settings**. Settings are stored in an owner-isolated, MFA-protected table and apply to new browser/API generation. Dan's existing programs are retained only for his account; other users must save their own settings before exporting. Queued job files remain immutable snapshots. See [program settings and validation](docs/API.md#account-program-settings).
+Each account configures its own start, spindle-start and end programs under **Profile > CNC Program Settings**. Settings are stored in an owner-isolated, MFA-protected table and apply to DXF/API generation. Browser sheet downloads use Dan's saved programs. Dan's existing programs are retained only for his account; other users must save their own settings before DXF/API generation. Queued job files remain immutable snapshots. See [program settings and validation](docs/API.md#account-program-settings).
 
 ## Large export saves
 
 Machine exports use `save_cnc_machine_run` to store the immutable snapshot and return only its ID. This authenticated, MFA-protected RPC has a bounded 60-second transaction timeout for large multi-sheet payloads; unrelated API requests retain the normal timeout. Export snapshots upload in bounded chunks with an end-to-end SHA-256 check, so large jobs do not require a single oversized PostgREST request. Only a complete verified upload creates a machine run; retries preserve the same ID and programs. Completed exports retain immutable text chunks with a small searchable manifest, avoiding a full JSONB expansion of detailed tab-map geometry. Readers fetch bounded batches and verify the payload checksum before showing programs or maps. Successful saves return the inserted ID without reading the large snapshot back into memory. Retries compare snapshots inside SQL and return only a boolean match. Retries use the same ID and exact snapshot, never overwrite a saved program or reset its status. A reused ID with different content is rejected. Apply `supabase/schema.sql` before deploying this client.
+
+## Sheet downloads
+
+Sheet exports and previews always use Dan's saved machine programs. Individual NC files use `sheet01-18-up.nc`, `sheet02-12-down.nc`, and so on: the physical sheet number, stock thickness in millimetres, and pattern direction. Sheets with no face restriction use `up`. Thickness comes from the sheet's stock, then the selected cutting preset or explicit material thickness; unspecified thickness remains `unknown`.
+
+**Export G-code** downloads one NC file for a single sheet or a flat ZIP for multiple sheets. **Download individual sheets** saves and downloads each sheet separately. Combined programs show their physical sheet range (for example `sheets01-02-18-up.nc`), with `mixed` for different thicknesses and `up-down` for both directions. Job and revision references remain in Cutting Jobs and the NC headers.
 
 ## Ignore pattern sides
 

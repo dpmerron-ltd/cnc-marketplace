@@ -36,7 +36,7 @@ another account's private cutting plans.
 ## Export and progress
 
 - **Export Sheets** creates a separate file for each occupied waiting sheet. Cut and cutting sheets are excluded, preserving physical sheet numbers even when the first remaining sheet is Sheet 2 or later.
-- Filenames include the face requirement, for example `2026-10-29-001-r2-sheet-2-non-pattern-side-up.nc`. Unrestricted sheets have no face suffix.
+- Downloads always use Dan's program and names such as `sheet02-18-down.nc`. Sheet numbers retain their original positions; thickness is in millimetres; `up`/`down` describes the patterned face. Unrestricted sheets default to `up`. Download all sheets produces a flat ZIP. Saved Dan program bytes and checksums are preserved; an Andy-only export must be re-exported from Cutting Jobs.
 - **Export Combined** retains load-sheet pauses. If a sheet in a combined file has started, other waiting sheets need a fresh export before that file can be downloaded to start again.
 - Review, simulation and cloud persistence precede download. A failed save blocks download; retrying preserves the export ID and exact bytes.
 - Use **Start cutting** or **Mark cut** for each physical sheet. These record progress and do not control the CNC. A cutting or cut sheet's layout and stock settings are fixed, including against stale cloud autosaves. Use a replacement request for failed parts.

@@ -27,17 +27,17 @@ vi.mock('./storage/projectStorage', async original => ({ ...await original<typeo
 describe('export saves a machine snapshot before downloading', () => {
   beforeEach(() => {
     configure({ asyncUtilTimeout: 5000 })
-    mock.profiles.mockReset().mockResolvedValue([]); mock.archive.mockReset()
+    mock.profiles.mockReset().mockResolvedValue([{ key: 'dan', label: 'Dan', isCurrent: true, programs: defaultProgramSettings }]); mock.archive.mockReset()
     localStorage.clear(); window.history.replaceState({}, '', '/')
     mock.recuts.mockReset().mockResolvedValue([]); mock.completeRecuts.mockReset().mockResolvedValue(undefined)
     mock.saveRun.mockReset().mockResolvedValue(undefined); mock.download.mockReset()
     mock.load.mockResolvedValue({ items: [{ ...testItem, ownerId: 'alice' }], parts: testParts.map(part => ({ ...part, ownerId: 'alice' })), sheetHistory: [], gcodePresets: [], sheet: {
-      name: 'Machine snapshot', width: 1220, height: 1220, spacing: 30, borderSpacing: 10, screwMarkingEnabled: false, safeZOverrideMm: 20,
+      stockMaterial: { thicknessMm: 18, type: 'Plywood', finish: 'Natural' }, name: 'Machine snapshot', width: 1220, height: 1220, spacing: 30, borderSpacing: 10, screwMarkingEnabled: false, safeZOverrideMm: 20,
       gcodeSettings: { ...defaultProgramSettings, safeZ: 20 }, instances: [{ id: 'copy', partId: testParts[0].id, sheetIndex: 0, x: 10, y: 10, rotation: 0, locked: false }],
     } })
   })
   afterEach(() => { cleanup(); configure({ asyncUtilTimeout: 1000 }) })
-  it.each([{ current: 'andy', mode: 'sheets' }, { current: 'dan', mode: 'sheets' }, { current: 'andy', mode: 'combined' }] as const)('exports FAST programs with $current as current machine in $mode mode', async ({ current, mode }) => {
+  it.each([{ current: 'andy', mode: 'sheets' }, { current: 'dan', mode: 'sheets' }, { current: 'andy', mode: 'combined' }] as const)('exports only Dan FAST programs even with $current as current machine in $mode mode', async ({ current, mode }) => {
     const remote = await mock.load()
     const part = { ...remote.parts[0], ...createPartFromGCode('fast.nc', legacyFast.gcode, legacyFast.dxf, testItem.id), id: testParts[0].id, ownerId: 'alice' }
     part.metadata.materialVariants = { version: 1, primaryProfile: '12-2pass-2mm-depth12p4', profiles: {
@@ -45,6 +45,7 @@ describe('export saves a machine snapshot before downloading', () => {
     } } as never
     remote.parts = [part]
     remote.sheet.materialProfile = '12-2pass-2mm-depth12p4'
+    remote.sheet.stockMaterial.thicknessMm = 12
     mock.load.mockResolvedValue(remote)
     mock.profiles.mockResolvedValue([
       { key: 'andy', label: 'Andy', isCurrent: current === 'andy', programs: { ...defaultProgramSettings, spindleStartGcode: '' } },
@@ -58,29 +59,18 @@ describe('export saves a machine snapshot before downloading', () => {
     }
     fireEvent.click(await screen.findByRole('button', { name: mode === 'sheets' ? 'Export Sheets' : 'Export Combined' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Export G-code' }))
-    await waitFor(() => expect(mode === 'sheets' ? mock.archive : mock.download).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(1))
     const snapshot = mock.saveRun.mock.calls[0][2]
-    if (mode === 'combined') {
-      expect(snapshot.machineProfile).toBe('andy')
-      expect(snapshot.deepestCutMm).toBe(12.6)
-      expect(snapshot.files[0].gcode).toContain('(Pass depth 3.15 mm)')
-      expect(simulateGCode(snapshot.files[0].gcode).deepestCutMm).toBe(12.6)
-      expect(snapshot.machineVariants).toBeUndefined()
-      return
-    }
-    const andy = snapshot.machineVariants.find((v: { key: string }) => v.key === 'andy').files[0].gcode
-    const dan = snapshot.machineVariants.find((v: { key: string }) => v.key === 'dan').files[0].gcode
-    expect(simulateGCode(andy).deepestCutMm).toBe(12.6)
-    expect(andy).toContain('(Pass depth 3.15 mm)')
-    expect(andy).toContain('F1500')
-    expect(andy).not.toContain('M03')
-    expect(simulateGCode(dan).deepestCutMm).toBe(12.4)
-    expect(dan).not.toContain('Pass depth 3.15')
-    expect(snapshot.machineProfile).toBe(current)
-    expect(snapshot.deepestCutMm).toBe(current === 'andy' ? 12.6 : 12.4)
-    expect(snapshot.files[0].gcode).toBe(current === 'andy' ? andy : dan)
+    expect(snapshot.machineProfile).toBe('dan')
+    expect(snapshot.deepestCutMm).toBe(12.4)
+    expect(simulateGCode(snapshot.files[0].gcode).deepestCutMm).toBe(12.4)
+    expect(snapshot.files[0].gcode).not.toContain('Pass depth 3.15')
+    expect(snapshot.files[0].gcode).toContain('S18000 M03')
+    expect(snapshot.machineVariants).toBeUndefined()
+    expect(mock.download.mock.calls[0][0]).toBe('sheet01-12-up.nc')
+    expect(mock.archive).not.toHaveBeenCalled()
   })
-  it('saves both independent profiles once and downloads both folders only after a successful retry', async () => {
+  it('saves only Dan programs and downloads a flat ZIP only after a successful retry', async () => {
     const remote = await mock.load()
     remote.sheet.instances.push({ ...remote.sheet.instances[0], id: 'second', sheetIndex: 1 })
     mock.load.mockResolvedValue(remote)
@@ -98,7 +88,7 @@ describe('export saves a machine snapshot before downloading', () => {
     expect(mock.archive).not.toHaveBeenCalled()
     const first = mock.saveRun.mock.calls[0]
     expect(first[2].files).toHaveLength(2)
-    expect(first[2].machineVariants).toHaveLength(2)
+    expect(first[2].machineVariants).toBeUndefined()
     expect(first[2].map.sheetCount).toBe(2)
     fireEvent.click(await screen.findByRole('button', { name: 'Export G-code' }))
     await waitFor(() => expect(mock.archive).toHaveBeenCalledTimes(1))
@@ -106,11 +96,10 @@ describe('export saves a machine snapshot before downloading', () => {
     expect(mock.saveRun.mock.calls[1]).toEqual(first)
     expect(mock.download).not.toHaveBeenCalled()
     const entries = unzipSync(mock.archive.mock.calls[0][0])
-    expect(Object.keys(entries).filter(path => path.startsWith('Andy/'))).toHaveLength(2)
-    expect(Object.keys(entries).filter(path => path.startsWith('Dan/'))).toHaveLength(2)
-    for (const [path, data] of Object.entries(entries)) {
-      if (path.startsWith('Andy/')) expect(strFromU8(data)).toContain('S16000 M03')
-      if (path.startsWith('Dan/')) expect(strFromU8(data)).toContain('S18000 M03')
+    expect(Object.keys(entries)).toEqual(['sheet01-18-up.nc', 'sheet02-18-up.nc'])
+    for (const data of Object.values(entries)) {
+      expect(strFromU8(data)).toContain('S18000 M03')
+      expect(strFromU8(data)).not.toContain('S16000 M03')
     }
   })
   it('recovers from an oversized batch by saving and downloading one sheet with its original identities', async () => {
@@ -128,7 +117,7 @@ describe('export saves a machine snapshot before downloading', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Export G-code' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('128 MiB')
     const batch = mock.saveRun.mock.calls[0][2]
-    fireEvent.click(screen.getByRole('button', { name: 'Download Dan sheet 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Download sheet 2' }))
     await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(1))
     const [id, owner, saved] = mock.saveRun.mock.calls[1]
     expect(owner).toBe('alice')
@@ -137,15 +126,15 @@ describe('export saves a machine snapshot before downloading', () => {
     expect(saved.labels).toHaveLength(1)
     expect(saved.labels[0].partNumber).toBe(batch.labels[1].partNumber)
     expect(saved.labels[0].sheetNumber).toBe(2)
-    expect(saved.machineVariants.every((profile: {files: unknown[]}) => profile.files.length === 1)).toBe(true)
-    expect(mock.download.mock.calls[0][0]).toMatch(/^Dan-.*sheet-2/)
-    expect(mock.download.mock.calls[0][1]).toBe(batch.machineVariants[1].files[1].gcode)
+    expect(saved.machineVariants).toBeUndefined()
+    expect(mock.download.mock.calls[0][0]).toBe('sheet02-18-up.nc')
+    expect(mock.download.mock.calls[0][1]).toBe(batch.files[1].gcode)
     expect(mock.archive).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Download Andy sheet 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Download sheet 2' }))
     await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(2))
     expect(mock.saveRun.mock.calls[2][0]).toBe(id)
-    expect(mock.download.mock.calls[1][0]).toMatch(/^Andy-.*sheet-2/)
-    expect(mock.download.mock.calls[1][1]).toBe(batch.machineVariants[0].files[1].gcode)
+    expect(mock.download.mock.calls[1][0]).toBe('sheet02-18-up.nc')
+    expect(mock.download.mock.calls[1][1]).toBe(batch.files[1].gcode)
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     fireEvent.click(screen.getByRole('button', { name: 'Cutting Jobs' }))
     expect(await screen.findByText('Waiting · needs export')).toBeInTheDocument()
@@ -183,22 +172,32 @@ describe('export saves a machine snapshot before downloading', () => {
     fireEvent.click(download); fireEvent.click(download)
     expect(await screen.findByRole('alert')).toHaveTextContent('at sheet 2: Offline')
     expect(mock.saveRun).toHaveBeenCalledTimes(2)
-    expect(mock.download).toHaveBeenCalledTimes(2)
-    expect(mock.download.mock.calls.map(call => call[0])).toEqual([expect.stringMatching(/^Andy-.*sheet-1/), expect.stringMatching(/^Dan-.*sheet-1/)])
+    expect(mock.download).toHaveBeenCalledTimes(1)
+    expect(mock.download.mock.calls.map(call => call[0])).toEqual(['sheet01-18-up.nc'])
     const failedId = mock.saveRun.mock.calls[1][0]
     fireEvent.click(screen.getByRole('button', { name: 'Resume individual downloads' }))
-    await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(6))
+    await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(3))
     expect(mock.saveRun).toHaveBeenCalledTimes(4)
     expect(mock.saveRun.mock.calls[2][0]).toBe(failedId)
     expect(mock.saveRun.mock.calls.map(call => call[2].files[0].sheetIndices)).toEqual([[0], [1], [1], [2]])
     expect(mock.saveRun.mock.calls.every(call => call[2].files.length === 1)).toBe(true)
     expect(mock.archive).not.toHaveBeenCalled()
-    expect(mock.download.mock.calls[4][0]).toMatch(/^Andy-.*sheet-3/)
-    expect(mock.download.mock.calls[5][0]).toMatch(/^Dan-.*sheet-3/)
+    expect(mock.download.mock.calls.map(call => call[0])).toEqual(['sheet01-18-up.nc', 'sheet02-18-up.nc', 'sheet03-18-up.nc'])
     await screen.findByText('All sheets downloaded individually and saved to Cutting Jobs, waiting to cut.')
   }, 15_000)
 
-  it('blocks sheet export when paired profiles cannot be loaded', async () => {
+  it('does not fall back to the signed-in account when Dan programs are missing', async () => {
+    mock.profiles.mockResolvedValue([])
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sheet' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Sheets' }))
+    expect(await screen.findByText(/Export blocked: Dan machine programs/)).toBeInTheDocument()
+    expect(mock.saveRun).not.toHaveBeenCalled()
+    expect(mock.download).not.toHaveBeenCalled()
+    expect(mock.archive).not.toHaveBeenCalled()
+  })
+
+  it('blocks sheet export when Dan programs cannot be loaded', async () => {
     mock.profiles.mockRejectedValue(new Error('Both machine profiles are required'))
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Sheet' }))
@@ -289,26 +288,27 @@ describe('export saves a machine snapshot before downloading', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Sheet' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Export Sheets' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Export G-code' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Download individual sheets' }))
     await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(2))
-    expect(mock.download.mock.calls.map(call => call[0])).toEqual(['2026-10-29-001-sheet-1-pattern-side-up.nc', '2026-10-29-001-sheet-2-non-pattern-side-up.nc'])
+    expect(mock.download.mock.calls.map(call => call[0])).toEqual(['sheet01-18-up.nc', 'sheet02-18-down.nc'])
     fireEvent.click(screen.getByRole('button', { name: 'Cutting Jobs' }))
     fireEvent.click((await screen.findAllByRole('button', { name: 'Mark cut' }))[0])
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Mark cut' })).toHaveLength(1))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Open job' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Open job' }))
     fireEvent.click(screen.getByRole('button', { name: 'Export Sheets' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Export G-code' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Download individual sheets' }))
     await waitFor(() => expect(mock.download).toHaveBeenCalledTimes(3))
-    expect(mock.download.mock.calls[2][0]).toBe('2026-10-29-001-r2-sheet-2-non-pattern-side-up.nc')
-    expect(mock.saveRun.mock.calls[1][2].map.parts).toHaveLength(1)
-    expect(mock.saveRun.mock.calls[1][2].map.parts[0].sheetIndex).toBe(1)
-    expect(mock.saveRun.mock.calls[1][2].labels).toHaveLength(1)
+    expect(mock.download.mock.calls[2][0]).toBe('sheet02-18-down.nc')
+    expect(mock.saveRun.mock.calls[2][2].map.parts).toHaveLength(1)
+    expect(mock.saveRun.mock.calls[2][2].map.parts[0].sheetIndex).toBe(1)
+    expect(mock.saveRun.mock.calls[2][2].labels).toHaveLength(1)
   })
 
   it('places the exact queued replacement once and completes it when its new sheet is cut', async () => {
     const remote = await mock.load()
     remote.sheet.material = 'Ply'
+    delete remote.sheet.stockMaterial
     mock.load.mockResolvedValue(remote)
     const entry = { id: 'replacement', owner_id: 'alice', source_run_id: 'original-export', sheet_index: 0, part_number: 'P001', part_name: testParts[0].name, job_name: 'Original job', order_number: 'ORDER-77', material: 'Ply', thickness: 'Original NC', status: 'queued', created_at: '2026-10-29T09:00:00Z' }
     mock.recuts.mockResolvedValue([entry])

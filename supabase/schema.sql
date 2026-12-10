@@ -727,11 +727,11 @@ begin
     raise exception 'Verified sign-in required';
   end if;
   if not exists(select 1 from public.cnc_export_machines m where m.owner_id = auth.uid()) then return; end if;
-  if (select count(*) from public.cnc_export_machines m join public.user_program_settings s on s.owner_id=m.owner_id) <> 2 then
-    raise exception 'Both Andy and Dan machine programs must be configured before exporting sheets';
+  if not exists(select 1 from public.cnc_export_machines m join public.user_program_settings s on s.owner_id=m.owner_id where m.machine_key = 'dan') then
+    raise exception 'Dan machine programs must be configured before exporting sheets';
   end if;
-  return query select m.machine_key, m.owner_id=auth.uid(), s.start_gcode, s.spindle_start_gcode, s.end_gcode
-    from public.cnc_export_machines m join public.user_program_settings s on s.owner_id=m.owner_id order by m.machine_key;
+  return query select m.machine_key, true, s.start_gcode, s.spindle_start_gcode, s.end_gcode
+    from public.cnc_export_machines m join public.user_program_settings s on s.owner_id=m.owner_id where m.machine_key = 'dan';
 end $$;
 revoke all on function public.load_cnc_export_profiles() from public, anon;
 grant execute on function public.load_cnc_export_profiles() to authenticated;

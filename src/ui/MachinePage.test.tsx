@@ -24,6 +24,31 @@ const makeRun = async (): Promise<MachineRun> => ({
 describe('At Machine', () => {
   beforeEach(async () => { window.history.replaceState({}, '', '#machine'); mock.list.mockReset().mockResolvedValue([await makeRun()]); mock.load.mockReset().mockResolvedValue(await makeRun()); mock.change.mockReset().mockResolvedValue(undefined); mock.download.mockReset(); mock.recuts.mockReset().mockResolvedValue([]); mock.queueRecut.mockReset().mockImplementation(async (_owner, _runId, sheetIndex, partNumber) => makeRecut(sheetIndex, partNumber)) })
   afterEach(() => { cleanup(); window.history.replaceState({}, '', '/') })
+  it('downloads the saved Dan alternative from an older Andy export', async () => {
+    const run = await makeRun()
+    run.snapshot.machineProfile = 'andy'
+    const danFiles = await Promise.all(run.snapshot.files.map(async file => ({ ...file, gcode: `Dan ${file.gcode}`, sha256: await ncHash(`Dan ${file.gcode}`) })))
+    run.snapshot.machineVariants = [
+      { key: 'andy', label: 'Andy', programs: run.snapshot.programs, files: run.snapshot.files },
+      { key: 'dan', label: 'Dan', programs: run.snapshot.programs, files: danFiles },
+    ]
+    mock.load.mockResolvedValue(run)
+    window.history.replaceState({}, '', `#machine/${id}`)
+    render(<MachinePage userId="alice" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Download NC' }))
+    await waitFor(() => expect(mock.download).toHaveBeenCalledWith('sheet01-12-up.nc', 'Dan one.nc', 'application/x-gcode'))
+    expect(screen.queryByRole('button', { name: /Andy/ })).not.toBeInTheDocument()
+  })
+  it('requires re-exporting an Andy-only program instead of renaming it for Dan', async () => {
+    const run = await makeRun()
+    run.snapshot.machineProfile = 'andy'
+    mock.load.mockResolvedValue(run)
+    window.history.replaceState({}, '', `#machine/${id}`)
+    render(<MachinePage userId="alice" />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('no saved Dan program')
+    expect(screen.queryByRole('button', { name: 'Download NC' })).not.toBeInTheDocument()
+    expect(mock.download).not.toHaveBeenCalled()
+  })
   it('loads summaries only, then the selected export; switches physical sheets and downloads the unchanged file', async () => {
     render(<MachinePage userId="alice" />)
     fireEvent.click(await screen.findByRole('button', { name: /Rack/ }))
@@ -35,11 +60,11 @@ describe('At Machine', () => {
     fireEvent.click(screen.getByRole('button', { name: 'P001 Side 1 1 tabs' }))
     expect(screen.getByRole('columnheader', { name: 'Z' })).toBeInTheDocument()
     fireEvent.change(screen.getByRole('combobox', { name: 'Physical sheet' }), { target: { value: '1' } })
-    expect(screen.getByText('two.nc')).toBeInTheDocument()
-    expect(screen.queryByText('one.nc')).not.toBeInTheDocument()
+    expect(screen.getByText('sheet02-12-up.nc')).toBeInTheDocument()
+    expect(screen.queryByText('sheet01-12-up.nc')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'P001 Side 1 1 tabs' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Download NC' }))
-    await waitFor(() => expect(mock.download).toHaveBeenCalledWith('two.nc', 'two.nc', 'application/x-gcode'))
+    await waitFor(() => expect(mock.download).toHaveBeenCalledWith('sheet02-12-up.nc', 'two.nc', 'application/x-gcode'))
     expect(mock.change).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Mark cutting' }))
     await screen.findByRole('button', { name: 'Mark completed' })
@@ -70,7 +95,7 @@ describe('At Machine', () => {
     expect(await screen.findByRole('combobox', { name: 'Physical sheet' })).toHaveValue('1')
     expect(screen.getAllByRole('option')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Download NC' }))
-    await waitFor(() => expect(mock.download).toHaveBeenCalledWith('two.nc', 'two.nc', 'application/x-gcode'))
+    await waitFor(() => expect(mock.download).toHaveBeenCalledWith('sheet02-12-up.nc', 'two.nc', 'application/x-gcode'))
   })
 
   it('keeps removed job history and saved labels readable without allowing its NC download', async () => {

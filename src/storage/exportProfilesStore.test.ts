@@ -8,20 +8,23 @@ it('loads current saved programs only on request, preserving manual spindle sett
   mock.rpc.mockResolvedValue({ data: [row('andy'), row('dan', true)] })
   const profiles = await loadExportProfiles('dan')
   expect(mock.rpc).toHaveBeenCalledWith('load_cnc_export_profiles')
-  expect(profiles.map(p => p.label)).toEqual(['Andy', 'Dan'])
+  expect(profiles.map(p => p.label)).toEqual(['Dan'])
   expect(profiles[0].programs.spindleStartGcode).toBe('')
 })
-it('preserves single-account behavior for accounts outside this machine pair', async () => {
-  mock.rpc.mockResolvedValue({ data: [] }); expect(await loadExportProfiles('dan')).toEqual([])
+it('accepts Dan alone and ignores invalid Andy settings and the current-account flag', async () => {
+  for (const data of [[row('dan')], [{ ...row('andy', true), start_gcode: 'G20' }, row('dan')]]) {
+    mock.rpc.mockResolvedValue({ data })
+    expect(await loadExportProfiles('dan')).toEqual([{ key: 'dan', label: 'Dan', isCurrent: true, programs: { startGcode: 'G21\nG17\nG90\nG94', spindleStartGcode: '', endGcode: 'M05\nM30' } }])
+  }
 })
 it('rejects an account change before querying shared programs', async () => {
   await expect(loadExportProfiles('other')).rejects.toThrow('account changed')
   expect(mock.rpc).not.toHaveBeenCalled()
 })
-it.each([[row('dan', true)], [row('dan', true), row('dan')], [row('andy'), row('dan')]])('rejects incomplete or ambiguous profiles', async (...data) => {
-  mock.rpc.mockResolvedValue({ data }); await expect(loadExportProfiles('dan')).rejects.toThrow('Both Andy and Dan')
+it.each([[], [row('dan', true), row('dan')], [row('andy', true)]])('rejects incomplete or ambiguous profiles', async (...data) => {
+  mock.rpc.mockResolvedValue({ data }); await expect(loadExportProfiles('dan')).rejects.toThrow('Dan machine programs')
 })
-it('propagates API failure instead of exporting a partial pair', async () => {
+it('propagates API failure instead of falling back to account programs', async () => {
   mock.rpc.mockResolvedValue({ error: { message: 'Unavailable' } })
   await expect(loadExportProfiles('dan')).rejects.toThrow('Unavailable')
 })
