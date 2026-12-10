@@ -171,8 +171,8 @@ constraint directly instead of returning an invalid layout.
 
 The `12-2pass-2mm-depth12p4` preset now ramps at **20 mm/s (F1200), up to 5 degrees**, including entries and tab re-entries. Its selector remains 12 mm stock, two passes, 2 mm drills, with `rampProfile` omitted to preserve its distinct 12.4 mm final depth. Cutting feed remains F3000, finishing F6000, with the shared 6 mm cutter, tabs, Z20 clearance and drilling unchanged. Existing saved component variants and exports must be regenerated to adopt the changed ramp geometry; a new label does not update old coordinates.
 
-### Andy machine exports: FAST 12 mm
+### Dan machine exports
 
-Both FAST 12 mm catalogue selections resolve to Andy's machine preset when exporting the Andy folder, an individual Andy file, or a combined job/preview from Andy's account. Contours cut at 3.15, 6.3, 9.45 and 12.6 mm, with F1500 cutting and finishing, F1200 ramps at 5 degrees, and the shared 6 mm cutter. This overrides a faster finishing multiplier. Drilling stays at 2 mm; the selected finishing on/off option, tabs and saved machine startup/spindle/footer programs are preserved. Andy's manually controlled router remains manual; use the tested 18,000 rpm setting.
+Browser sheet exports and previews always use Dan's saved start, spindle and end programs with the selected catalogue cutting preset and shared 6 mm cutter. Andy's settings are no longer loaded or required, and new exports contain one program per sheet. FAST 12 mm uses the selected Dan catalogue preset; no Andy-specific depth or feed override is applied.
 
-The exporter reproduces the original saved machining before regenerating from its DXF. Missing DXF, different cutters and unreproducible edited programs block the export. Known historical FAST ramp/finishing settings are supported. New V1 and shared-edge V2 exports use the same override, including shared slots and tab re-entry. Dan's programs, other cutting profiles and previously saved exports are unchanged. Re-export a sheet to obtain Andy's updated NC; redownloading an existing saved export preserves its original coordinates.
+Saved paired exports download only their saved Dan program, preserving its exact NC bytes and checksum. Andy-only exports must be regenerated from the source sheet for Dan; changing a filename does not convert machining coordinates.

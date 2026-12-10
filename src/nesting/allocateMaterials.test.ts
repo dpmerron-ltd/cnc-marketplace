@@ -28,7 +28,7 @@ describe('material allocation and machining', () => {
     expect(sheetMaterial(sheet, sheet.instances[1].sheetIndex).stockMaterial).toEqual(hex)
     expect(sheetMaterial(sheet, sheet.instances[3].sheetIndex).materialProfile).toBe('18')
     expect(buildPartLabels(parts, [testItem], sheet).map(l => l.material)).toEqual(['12 mm Plywood · Natural', '12 mm Plywood · Black Hex', '12 mm Plywood · Black Hex', '18 mm Plywood · Natural'])
-    expect(sheetGCodeFilename('job-sheet-2', parts, sheet, sheet.instances[1].sheetIndex)).toBe('job-sheet-2-12-mm-plywood-black-hex-pattern-side-up.nc')
+    expect(sheetGCodeFilename(parts, sheet, sheet.instances[1].sheetIndex)).toBe('sheet02-12-up.nc')
   })
   it('ignores pattern faces while retaining stock thickness and finish separation', () => {
     const parts = [{ ...materialPart('front', hex), cutSide: 'pattern' as const },

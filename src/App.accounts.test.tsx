@@ -1,4 +1,4 @@
-vi.mock('./storage/exportProfilesStore', () => ({ loadExportProfiles: async () => [] }))
+vi.mock('./storage/exportProfilesStore', () => ({ loadExportProfiles: async () => [{ key: 'dan', label: 'Dan', isCurrent: true, programs: (await import('./gcode/programSettings')).defaultProgramSettings }] }))
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'

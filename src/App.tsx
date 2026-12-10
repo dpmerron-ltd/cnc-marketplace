@@ -1,9 +1,8 @@
-import { andyFast12Description, usesAndyFast12 } from './cam/machineCutting'
 import { downloadFilesSequentially } from './storage/downloadQueue'
 import type { PlanningPart } from './jobs/dailyPlanTransport'
 import { copyPartIdentities } from './labels/copyPartIdentities'
 import { shareDailyPlan, syncPacking } from './storage/telegramStore'
-import { loadExportProfiles, type ExportProfile } from './storage/exportProfilesStore'
+import { loadExportProfiles } from './storage/exportProfilesStore'
 import { machineArchive, downloadMachineArchive } from './machine/machineArchive'
 import type { ReportPlanningProgress } from './jobs/planningProgress'
 import { DailyPlanDialog } from './ui/DailyPlanDialog'
@@ -374,7 +373,6 @@ interface PendingExport {
   revision: number
   mode: 'combined' | 'sheets'
   files: PendingExportFile[]
-  machineVariants?: Array<Omit<ExportProfile, 'isCurrent'> & { files: PendingExportFile[] }>
   summary: ExportSummary
   tabMap: { parts: Part[]; sheet: Sheet }
 }
@@ -699,13 +697,6 @@ function App() {
     if (accountRef.current !== userId) return
     setProgramState({ ownerId: userId, programs: saved, loading: false })
     setPreview(undefined); setPreviewSimulation(undefined); setPendingExport(undefined)
-  }
-
-  function requirePrograms() {
-    if (programs) return true
-    setStatus('Configure your CNC program settings in User Profile before exporting.')
-    setPage('profile')
-    return false
   }
 
   const sheetCount = sheetCountFor(sheet)
@@ -1593,13 +1584,14 @@ function App() {
   }
 
   async function previewGCode() {
-    if (!requirePrograms() || !userId) return
+    if (!userId) return
     const owner = userId, jobId = activeJob.id, initialSheet = sheet
     try {
       const profiles = await loadExportProfiles(owner)
       if (accountRef.current !== owner || workspaceRef.current.activeId !== jobId || workspaceRef.current.jobs.find(job => job.id === jobId)?.sheet !== initialSheet) return
-      const current = profiles.find(profile => profile.isCurrent)
-      const result = exportCombinedGCode(parts, { ...waitingExportSheet(activeJob), machineProfile: current?.key }, current?.programs ?? programs)
+      const current = profiles.find(profile => profile.key === 'dan')
+      if (!current) throw new Error('Dan machine programs must be configured before exporting sheets.')
+      const result = exportCombinedGCode(parts, { ...waitingExportSheet(activeJob), machineProfile: 'dan' }, current.programs)
       const simulation = safeSimulateGCode(result.gcode)
       setPreview(result.gcode)
       setPreviewSimulation(simulation)
@@ -1648,16 +1640,15 @@ function App() {
   }
 
   async function prepareExport(mode: 'combined' | 'sheets') {
-    if (!requirePrograms() || !requirePublishedItems() || !userId || exportBusyRef.current) return
+    if (!requirePublishedItems() || !userId || exportBusyRef.current) return
     if (errors.length) { setStatus('Export blocked by validation errors.'); return }
     const job = activeJob, owner = userId, initialSheet = sheet
     if (!waitingSheetIndices(job).length) { setStatus('There are no waiting sheets to export.'); return }
     exportBusyRef.current = true; setExportBusy(true)
     try {
       const profiles = await loadExportProfiles(owner)
-      const activeProfile = profiles.find(profile => profile.isCurrent)
-      const activePrograms = profiles.find(profile => profile.isCurrent)?.programs ?? programs
-      if (!activePrograms) throw new Error('Save your machine programs before exporting.')
+      const activePrograms = profiles.find(profile => profile.key === 'dan')?.programs
+      if (!activePrograms) throw new Error('Dan machine programs must be configured before exporting sheets.')
       const name = await reserveExportName(job.id, owner)
       if (accountRef.current !== owner || workspaceRef.current.activeId !== job.id || workspaceRef.current.jobs.find(value => value.id === job.id)?.sheet !== initialSheet) return
       const namedJob = { ...job, name, sheet: { ...job.sheet, name } }
@@ -1665,26 +1656,19 @@ function App() {
       const revision = job.revision + 1
       const base = revision === 1 ? name : `${name}-r${revision}`
       const exportSheet = { ...waitingExportSheet(namedJob), name: base }
-      const generate = (programs: ProgramSettings, machineProfile?: ExportProfile['key']) => {
-        const machineSheet = { ...exportSheet, machineProfile }
-        const results = mode === 'combined' ? [{ ...exportCombinedGCode(parts, machineSheet, programs), sheetIndex: undefined }] : exportPhysicalSheetGCodes(parts, machineSheet, programs)
-        const exportErrors = results.flatMap(result => result.errors)
-        if (exportErrors.length) throw new Error(exportErrors[0])
-        const files = results.map(result => ({
-          filename: sheetGCodeFilename(result.sheetIndex === undefined ? base : `${base}-sheet-${result.sheetIndex + 1}`, parts, exportSheet, result.sheetIndex),
-          sheetIndices: result.sheetIndex === undefined ? sheetIndices(exportSheet) : [result.sheetIndex],
-          gcode: result.gcode, simulation: safeSimulateGCode(result.gcode),
-        }))
-        if (files.some(file => file.simulation.errors.length)) throw new Error('The generated program failed simulation.')
-        return { results, files }
-      }
-      const generated = (mode === 'sheets' ? profiles : []).map(profile => ({ ...profile, ...generate(profile.programs, profile.key) }))
-      const { results, files } = generated.find(profile => profile.isCurrent) ?? generate(activePrograms, activeProfile?.key)
-      const activeExportSheet = { ...exportSheet, machineProfile: activeProfile?.key }
-      const machineVariants = generated.length ? generated.map(({ key, label, programs, files }) => ({ key, label, programs, files })) : undefined
-      setPendingExport({ id: crypto.randomUUID(), jobId: job.id, revision, mode, files, machineVariants,
+      const activeExportSheet: Sheet = { ...exportSheet, machineProfile: 'dan' }
+      const results = mode === 'combined' ? [{ ...exportCombinedGCode(parts, activeExportSheet, activePrograms), sheetIndex: undefined }] : exportPhysicalSheetGCodes(parts, activeExportSheet, activePrograms)
+      const exportErrors = results.flatMap(result => result.errors)
+      if (exportErrors.length) throw new Error(exportErrors[0])
+      const files = results.map(result => ({
+        filename: sheetGCodeFilename(parts, exportSheet, result.sheetIndex),
+        sheetIndices: result.sheetIndex === undefined ? sheetIndices(exportSheet) : [result.sheetIndex],
+        gcode: result.gcode, simulation: safeSimulateGCode(result.gcode),
+      }))
+      if (files.some(file => file.simulation.errors.length)) throw new Error('The generated program failed simulation.')
+      setPendingExport({ id: crypto.randomUUID(), jobId: job.id, revision, mode, files,
         individualRunIds: Object.fromEntries(sheetIndices(exportSheet).map(index => [index, crypto.randomUUID()])), savedSheetIndices: [], downloadedSheetIndices: [],
-        summary: { ...exportSummary(generated.length ? generated.flatMap(profile => profile.results.flatMap(result => result.warnings.map(warning => `${profile.label}: ${warning}`))) : results.flatMap(result => result.warnings), files.map(file => file.simulation), activeExportSheet), sheetName: base, physicalSheets: sheetIndices(exportSheet).length, placedParts: exportSheet.instances.length },
+        summary: { ...exportSummary(results.flatMap(result => result.warnings), files.map(file => file.simulation), activeExportSheet), sheetName: base, physicalSheets: sheetIndices(exportSheet).length, placedParts: exportSheet.instances.length },
         tabMap: { parts, sheet: { ...activeExportSheet, gcodeSettings: { ...activeExportSheet.gcodeSettings, ...activePrograms } } },
       })
       setExportError('')
@@ -1692,7 +1676,7 @@ function App() {
     finally { exportBusyRef.current = false; setExportBusy(false) }
   }
 
-  async function confirmPendingExport(requestedSheet?: number | 'all', profileKey?: ExportProfile['key']) {
+  async function confirmPendingExport(requestedSheet?: number | 'all') {
     if (!pendingExport || !userId || exportBusyRef.current) return
     const allSheets = requestedSheet === 'all'
     const ownerId = userId
@@ -1707,7 +1691,6 @@ function App() {
         const exportToConfirm = individual ? {
           ...pendingExport, id: pendingExport.individualRunIds[sheetIndex],
           files: pendingExport.files.filter(file => file.sheetIndices.length === 1 && file.sheetIndices[0] === sheetIndex),
-          machineVariants: pendingExport.machineVariants?.map(profile => ({ ...profile, files: profile.files.filter(file => file.sheetIndices.length === 1 && file.sheetIndices[0] === sheetIndex) })),
           tabMap: {
             sheet: { ...pendingExport.tabMap.sheet, instances: pendingExport.tabMap.sheet.instances.filter(instance => instance.sheetIndex === sheetIndex) },
             parts: pendingExport.tabMap.parts.filter(part => pendingExport.tabMap.sheet.instances.some(instance => instance.sheetIndex === sheetIndex && instance.partId === part.id)),
@@ -1716,7 +1699,7 @@ function App() {
         if (individual && (exportToConfirm.mode !== 'sheets' || exportToConfirm.files.length !== 1)) return
         if (allSheets) setExportProgress(`Saving and downloading sheet ${sheetIndex! + 1}…`)
         const snapshot = await buildExportSnapshot({ ...exportToConfirm, ...exportToConfirm.tabMap, items })
-        const archive = !individual && snapshot.machineVariants ? await machineArchive(snapshot) : undefined
+        const archive = !individual && snapshot.mode === 'sheets' && snapshot.files.length > 1 ? await machineArchive(snapshot) : undefined
         if (accountRef.current !== ownerId) return
         await saveMachineRun(exportToConfirm.id, ownerId, snapshot)
         if (accountRef.current !== ownerId) return
@@ -1731,13 +1714,11 @@ function App() {
         if (accountRef.current !== ownerId) return
         if (archive) downloadMachineArchive(archive, exportToConfirm.summary.sheetName)
         else {
-          const profiles = allSheets ? exportToConfirm.machineVariants : exportToConfirm.machineVariants?.filter(profile => profile.key === profileKey)
-          const downloads = profiles?.length ? profiles.flatMap(profile => profile.files.map(file => ({ ...file, filename: `${profile.label}-${file.filename}` }))) : exportToConfirm.files
-          if (!await downloadFilesSequentially(downloads, () => accountRef.current === ownerId, filename => setExportProgress(`Downloading ${filename}…`))) return
+          if (!await downloadFilesSequentially(exportToConfirm.files, () => accountRef.current === ownerId, filename => setExportProgress(`Downloading ${filename}…`))) return
         }
         if (individual) setPendingExport(current => current?.id === pendingExport.id ? { ...current, savedSheetIndices: [...new Set([...current.savedSheetIndices, sheetIndex])], downloadedSheetIndices: allSheets ? [...new Set([...current.downloadedSheetIndices, sheetIndex])] : current.downloadedSheetIndices } : current)
         else setPendingExport(undefined)
-        if (accountRef.current === ownerId) setStatus(`Exported ${archive ? 'Andy and Dan folders in one ZIP' : `${exportToConfirm.files.length} NC file(s)`} and saved to Cutting Jobs, waiting to cut.${saved ? '' : ' The editable sheet history could not be saved.'}`)
+        if (accountRef.current === ownerId) setStatus(`Exported ${archive ? 'Dan programs in one ZIP' : `${exportToConfirm.files.length} NC file(s)`} and saved to Cutting Jobs, waiting to cut.${saved ? '' : ' The editable sheet history could not be saved.'}`)
       }
       if (allSheets && accountRef.current === ownerId) { setPendingExport(undefined); setStatus('All sheets downloaded individually and saved to Cutting Jobs, waiting to cut.') }
     } catch (error) {
@@ -1847,7 +1828,6 @@ function App() {
               {materialProfiles.map(profile => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
             </select>
           </label>
-          {usesAndyFast12('andy', currentMaterial.materialProfile) && <p>{andyFast12Description}. Dan uses the selected catalogue preset.</p>}
           <label><input type="checkbox" checked={sheet.skipFinishingPass === true} disabled={planningSheet.unavailableSheetIndices.length > 0} onChange={event => {
             setSheet({ ...sheet, skipFinishingPass: event.target.checked, instances: sheet.instances.map(i => ({ ...i, sharedEdgePartnerId: undefined, sharedEdgeLayoutKey: undefined })) })
             setPreview(undefined); setPreviewSimulation(undefined); setPendingExport(undefined)
@@ -2056,7 +2036,7 @@ function App() {
               </div>
               <div>
                 <span>Files</span>
-                <strong>{pendingExport.machineVariants?.reduce((sum, profile) => sum + profile.files.length, 0) ?? pendingExport.files.length}</strong>
+                <strong>{pendingExport.files.length}</strong>
               </div>
               <div>
                 <span>Physical sheets</span>
@@ -2122,13 +2102,13 @@ function App() {
 
             <div className="export-file-list">
               <h3>Material face for each sheet</h3>
-              <ul>{Array.from({ length: pendingExport.summary.physicalSheets }, (_, index) => <li key={index}>Sheet {index + 1}: {cutSideLabel(sheetCutSide(pendingExport.tabMap.parts, pendingExport.tabMap.sheet, index))}</li>)}</ul>
+              <ul>{sheetIndices(pendingExport.tabMap.sheet).map(index => <li key={index}>Sheet {index + 1}: {cutSideLabel(sheetCutSide(pendingExport.tabMap.parts, pendingExport.tabMap.sheet, index))}</li>)}</ul>
               <h3>Files to export</h3>
-              {pendingExport.mode === 'sheets' && <p>Download individual sheets saves and downloads all sheets one by one without a ZIP. Andy and Dan files are named for their machine. Allow multiple downloads if your browser asks. Each sheet is recorded in Cutting Jobs before downloading; it is not marked cut.</p>}
-              {pendingExport.machineVariants && <p>Use the buttons below for individual NC files, or Export G-code for one ZIP with Andy/ and Dan/ folders. These are alternative programs for the same sheets; cut each sheet once. Time estimates use your machine profile. For FAST 12 mm sheets: {andyFast12Description}. Dan retains the selected catalogue preset.</p>}
+              <p>All programs use Dan’s machine settings. {pendingExport.mode === 'sheets' ? 'Export G-code downloads a ZIP for multiple sheets, or an NC file for a single sheet.' : 'Export G-code downloads one combined NC file.'}</p>
+              {pendingExport.mode === 'sheets' && <p>Download individual sheets saves and downloads all sheets one by one without a ZIP. Allow multiple downloads if your browser asks. Each sheet is recorded in Cutting Jobs before downloading; it is not marked cut.</p>}
               <ul>
-                {(pendingExport.machineVariants?.flatMap(profile => profile.files.map(file => ({ ...file, profileKey: profile.key, profileLabel: profile.label, displayFilename: `${profile.label}/${file.filename}` }))) ?? pendingExport.files.map(file => ({ ...file, profileKey: undefined, profileLabel: undefined, displayFilename: file.filename }))).map((file) => (
-                  <li key={file.displayFilename}>{file.displayFilename}{pendingExport.mode === 'sheets' && file.sheetIndices.length === 1 && <> <button type="button" disabled={exportBusy} onClick={() => void confirmPendingExport(file.sheetIndices[0], file.profileKey)}>Download {file.profileLabel ? `${file.profileLabel} ` : ''}sheet {file.sheetIndices[0] + 1}</button>{pendingExport.savedSheetIndices.includes(file.sheetIndices[0]) && <span> · Sheet export saved</span>}</>}</li>
+                {pendingExport.files.map(file => (
+                  <li key={file.filename}>{file.filename}{pendingExport.mode === 'sheets' && file.sheetIndices.length === 1 && <> <button type="button" disabled={exportBusy} onClick={() => void confirmPendingExport(file.sheetIndices[0])}>Download sheet {file.sheetIndices[0] + 1}</button>{pendingExport.savedSheetIndices.includes(file.sheetIndices[0]) && <span> · Sheet export saved</span>}</>}</li>
                 ))}
               </ul>
             </div>

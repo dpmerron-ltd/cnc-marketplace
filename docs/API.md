@@ -463,7 +463,7 @@ Job nesting separates pattern-side-up and non-pattern-side-up components onto di
 
 For shallow centre marks in 18 mm stock, set the mark layer to `{"kind":"drill","depthMm":2}`. Unspecified drill depths still use the selected material preset. Explicit depths are preserved across material variants; incompatible thicknesses are blocked. The cutter remains 6 mm: DXF circle diameter does not select another tool. `settings.drillDepthMm` reports the preset default; each entry in `operations` reports its actual depth.
 
-Physical NC artifacts append `-pattern-side-up` or `-non-pattern-side-up` when required, for example `sheet-1-pattern-side-up.nc`. Use the returned `files[].name` to download an artifact; unrestricted sheets retain `sheet-N.nc`.
+Physical NC artifacts use `sheet01-18-up.nc`: a zero-padded physical sheet number, stock thickness in millimetres, and `up` or `down` for the patterned face. Unrestricted sheets default to `up`. Thickness comes from stock details, then the cutting preset or an explicit material thickness; unknown thickness is written as `unknown`. Use the returned `files[].name` to download an artifact. Existing API job artifacts keep their saved names.
 
 ### Stock requirements and mixed materials
 
